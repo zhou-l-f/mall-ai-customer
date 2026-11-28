@@ -1,0 +1,166 @@
+"""FastAPI 应用入口。"""
+
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+
+from app import __version__
+from app.api import agent_router, auth_router, chat_router, ws_router
+from app.auth import AuthError
+from app.config import Settings, get_settings
+from app.db import build_engine, build_sessionmaker, init_db
+from app.schemas import HealthOut
+from app.services import conversation_service, knowledge_service
+from app.services.ai_service import AIService
+from app.services.agent_graph import CustomerServiceWorkflow
+from app.ws_manager import manager
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        engine = build_engine(settings)
+        sessionmaker = build_sessionmaker(engine)
+        app.state.settings = settings
+        app.state.engine = engine
+        app.state.sessionmaker = sessionmaker
+
+        await init_db(engine, settings)
+        if settings.seed_knowledge:
+            async with sessionmaker() as session:
+                created = await knowledge_service.seed_default_knowledge(session)
+                await session.commit()
+            if created:
+                logger.info("已写入 %s 条默认知识库", created)
+
+        ai_service = AIService(settings)
+        app.state.ai_service = ai_service
+        app.state.workflow = CustomerServiceWorkflow(settings, ai_service)
+        app.state.ws_manager = manager
+        logger.info(
+            "mall-customer started env=%s db=%s ai=%s",
+            settings.environment,
+            settings.database_url or settings.sqlalchemy_url.split("@")[-1],
+            "deepseek" if ai_service.available else "fallback",
+        )
+        try:
+            yield
+        finally:
+            await engine.dispose()
+
+    app = FastAPI(
+        title=settings.app_name,
+        version=__version__,
+        description="mall 商城智能客服服务：用户咨询、客服工作台、知识库与 AI 自动回复",
+        lifespan=lifespan,
+    )
+    app.state.settings = settings
+
+    origins = settings.cors_origin_list
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        # 浏览器规范不允许 credentials + "*" 同时使用
+        allow_credentials=origins != ["*"],
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    app.include_router(auth_router.router)
+    app.include_router(chat_router.router)
+    app.include_router(agent_router.router)
+    app.include_router(ws_router.router)
+
+    @app.exception_handler(AuthError)
+    async def auth_error_handler(request: Request, exc: AuthError):
+        return JSONResponse(status_code=401, content={"detail": exc.message})
+
+    @app.exception_handler(conversation_service.ConversationNotFound)
+    async def not_found_handler(request: Request, exc: Exception):
+        return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+    @app.exception_handler(conversation_service.ForbiddenConversation)
+    async def forbidden_handler(request: Request, exc: Exception):
+        return JSONResponse(status_code=403, content={"detail": str(exc)})
+
+    @app.exception_handler(conversation_service.ConversationClosed)
+    async def closed_handler(request: Request, exc: Exception):
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+    @app.get("/api/health", response_model=HealthOut, tags=["system"], summary="健康检查")
+    async def health(request: Request):
+        app_state = request.app.state
+        database = "ok"
+        try:
+            async with app_state.sessionmaker() as session:
+                await session.execute(text("SELECT 1"))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("health db check failed: %s", exc)
+            database = "error"
+
+        redis_status = "disabled"
+        if settings.redis_url:
+            redis_status = "error"
+            try:
+                import redis.asyncio as aioredis
+
+                client = aioredis.from_url(
+                    settings.redis_url, socket_connect_timeout=1, socket_timeout=1
+                )
+                try:
+                    await client.ping()
+                    redis_status = "ok"
+                finally:
+                    await client.aclose()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("health redis check failed: %s", exc)
+
+        ai_status = "deepseek" if app_state.ai_service.available else "fallback"
+        return HealthOut(
+            status="ok" if database == "ok" else "degraded",
+            app=settings.app_name,
+            version=__version__,
+            database=database,
+            redis=redis_status,
+            ai=ai_status,
+            time=datetime.now(),
+        )
+
+    if STATIC_DIR.exists():
+        app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+        @app.get("/", include_in_schema=False)
+        async def index():
+            return RedirectResponse(url="/chat")
+
+        @app.get("/chat", include_in_schema=False)
+        async def user_page():
+            return FileResponse(STATIC_DIR / "user.html")
+
+        @app.get("/agent", include_in_schema=False)
+        async def agent_page():
+            return FileResponse(STATIC_DIR / "agent.html")
+
+    return app
+
+
+app = create_app()

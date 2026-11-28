@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>mall 商城 · 客服工作台</title>
+<style>
+  :root { --brand:#c8252c; --brand-dark:#a51d23; --bg:#f2f4f7; --panel:#fff; --text:#1f2329; --muted:#8a8f99; --line:#e6e8eb; --blue:#2f6fed; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); }
+  button { cursor:pointer; font-family:inherit; }
+  .login-wrap { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
+  .login-card { width:440px; max-width:100%; background:var(--panel); border-radius:16px; padding:32px; box-shadow:0 18px 50px rgba(20,25,40,.12); }
+  .login-card h1 { margin:0 0 6px; font-size:23px; }
+  .login-card p { margin:0 0 20px; color:var(--muted); font-size:13px; line-height:1.7; }
+  .login-card textarea { width:100%; height:92px; resize:vertical; border:1px solid var(--line); border-radius:10px; padding:12px; font-size:13px; }
+  .btn { border:0; border-radius:9px; padding:9px 16px; font-size:13px; background:var(--brand); color:#fff; }
+  .btn:hover { background:var(--brand-dark); }
+  .btn.ghost { background:#fff; color:var(--text); border:1px solid var(--line); }
+  .btn.ghost:hover { background:#f7f8fa; }
+  .btn.blue { background:var(--blue); } .btn.blue:hover { background:#245bd0; }
+  .btn.danger { background:#fff; color:#c8252c; border:1px solid #f0c4c7; }
+  .btn:disabled { opacity:.45; cursor:not-allowed; }
+  .error { color:#d93025; font-size:13px; margin-top:10px; white-space:pre-wrap; }
+  .app { display:none; height:100vh; flex-direction:column; }
+  header.top { height:62px; background:var(--panel); border-bottom:1px solid var(--line); display:flex; align-items:center; gap:12px; padding:0 20px; }
+  .logo { width:36px; height:36px; border-radius:10px; background:var(--brand); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; }
+  .top .title { font-size:15px; font-weight:600; }
+  .top .sub { font-size:12px; color:var(--muted); margin-top:2px; }
+  .spacer { flex:1; }
+  .who { font-size:13px; color:var(--muted); }
+  nav.tabs { display:flex; gap:4px; background:var(--panel); border-bottom:1px solid var(--line); padding:0 20px; }
+  nav.tabs button { border:0; background:transparent; padding:12px 16px; font-size:14px; color:var(--muted); border-bottom:2px solid transparent; }
+  nav.tabs button.active { color:var(--brand); border-bottom-color:var(--brand); font-weight:600; }
+  .stats { display:flex; gap:18px; padding:14px 22px 0; }
+  .stat { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 16px; min-width:106px; }
+  .stat .num { font-size:20px; font-weight:700; }
+  .stat .label { font-size:12px; color:var(--muted); margin-top:2px; }
+  main.content { flex:1; min-height:0; padding:14px 22px 22px; }
+  .conv-view { display:grid; grid-template-columns:360px 1fr; gap:14px; height:100%; min-height:0; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; min-height:0; display:flex; flex-direction:column; overflow:hidden; }
+  .list-head { padding:12px; border-bottom:1px solid var(--line); display:flex; flex-direction:column; gap:8px; }
+  .list-head .row { display:flex; gap:8px; }
+  input, select, textarea { font-family:inherit; font-size:13px; border:1px solid var(--line); border-radius:8px; padding:8px 10px; outline:none; background:#fff; }
+  input:focus, select:focus, textarea:focus { border-color:var(--brand); }
+  #convList { flex:1; overflow-y:auto; }
+  .conv-item { padding:12px 14px; border-bottom:1px solid #f2f3f5; cursor:pointer; }
+  .conv-item:hover { background:#fafbfc; }
+  .conv-item.active { background:#fff5f5; border-left:3px solid var(--brand); padding-left:11px; }
+  .conv-item .l1 { display:flex; align-items:center; gap:6px; }
+  .conv-item .name { font-size:13px; font-weight:600; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .conv-item .time { font-size:11px; color:var(--muted); }
+  .conv-item .last { font-size:12px; color:var(--muted); margin-top:5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tag { font-size:10px; padding:1px 6px; border-radius:20px; background:#eef1f5; color:#5b6472; }
+  .tag.open { background:#e8f7ef; color:#1c8a56; } .tag.closed { background:#f0f1f3; color:#8a8f99; }
+  .tag.ai { background:#fff1e8; color:#c05621; }
+  .badge { min-width:17px; height:17px; border-radius:9px; background:var(--brand); color:#fff; font-size:10px; display:flex; align-items:center; justify-content:center; padding:0 4px; }
+  .detail-head { padding:12px 16px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:10px; }
+  .detail-head .t { font-size:14px; font-weight:600; }
+  .detail-head .s { font-size:12px; color:var(--muted); margin-top:3px; }
+  .detail-actions { display:flex; gap:8px; flex-wrap:wrap; }
+  #agentMessages { flex:1; overflow-y:auto; padding:16px; background:#fbfbfc; }
+  .msg { display:flex; gap:9px; margin:12px 0; align-items:flex-start; }
+  .msg.member { flex-direction:row-reverse; }
+  .avatar { width:32px; height:32px; border-radius:50%; flex:0 0 32px; display:flex; align-items:center; justify-content:center; font-size:11px; color:#fff; background:#a8afbb; }
+  .msg.ai .avatar { background:linear-gradient(135deg,#c8252c,#f06a4b); }
+  .msg.agent .avatar { background:var(--blue); }
+  .bubble { max-width:70%; background:#fff; border-radius:11px; padding:10px 13px; font-size:13px; line-height:1.6; white-space:pre-wrap; word-break:break-word; box-shadow:0 1px 2px rgba(16,24,40,.06); }
+  .msg.member .bubble { background:var(--brand); color:#fff; }
+  .meta { font-size:11px; color:var(--muted); margin-top:5px; }
+  .msg.member .meta { text-align:right; }
+  .composer { border-top:1px solid var(--line); padding:10px 12px; display:flex; gap:8px; align-items:flex-end; }
+  .composer textarea { flex:1; height:44px; max-height:110px; resize:none; }
+  .empty { color:var(--muted); font-size:13px; text-align:center; padding:36px 10px; }
+  .knowledge-view, .orders-view { height:100%; overflow:auto; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; }
+  .card h3 { margin:0 0 12px; font-size:15px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .grid .full { grid-column:1 / -1; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:10px 8px; border-bottom:1px solid #f0f1f3; vertical-align:top; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  .row-actions { display:flex; gap:6px; }
+  .row-actions .btn { padding:5px 10px; font-size:12px; }
+  .toolbar { display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-wrap:wrap; }
+  .toolbar .spacer { flex:1; }
+  .muted { color:var(--muted); font-size:12px; }
+  @media (max-width:900px) { .conv-view { grid-template-columns:1fr; } .list-panel { max-height:260px; } .stats { overflow-x:auto; } }
+</style>
+</head>
+<body>
+
+<div class="login-wrap" id="loginView">
+  <div class="login-card">
+    <h1>mall 商城 · 客服工作台</h1>
+    <p>使用 mall-admin 后台管理员账号登录后获得的 JWT Token（请求头 <code>Authorization: Bearer &lt;token&gt;</code>）。Token 仅保存在本机浏览器。</p>
+    <textarea id="tokenInput" placeholder="eyJhbGciOiJIUzUxMiJ9..."></textarea>
+    <div style="display:flex;gap:10px;margin-top:14px">
+      <button class="btn" id="loginBtn">进入工作台</button>
+      <button class="btn ghost" id="clearBtn">清除</button>
+    </div>
+    <div class="error" id="loginError"></div>
+  </div>
+</div>
+
+<div class="app" id="appView">
+  <header class="top">
+    <div class="logo">M</div>
+    <div><div class="title">客服工作台</div><div class="sub"><span id="wsText">连接中…</span></div></div>
+    <div class="spacer"></div>
+    <div class="who" id="who"></div>
+    <button class="btn ghost" id="refreshBtn">刷新</button>
+    <button class="btn ghost" id="logoutBtn">退出</button>
+  </header>
+
+  <nav class="tabs">
+    <button data-tab="conv" class="active" id="tabConv">会话</button>
+    <button data-tab="knowledge" id="tabKnowledge">知识库</button>
+    <button data-tab="orders" id="tabOrders">订单查询</button>
+  </nav>
+
+  <div class="stats">
+    <div class="stat"><div class="num" id="statOpen">-</div><div class="label">进行中会话</div></div>
+    <div class="stat"><div class="num" id="statWaiting">-</div><div class="label">待认领</div></div>
+    <div class="stat"><div class="num" id="statUnread">-</div><div class="label">未读消息</div></div>
+    <div class="stat"><div class="num" id="statAi">-</div><div class="label">今日 AI 回复</div></div>
+    <div class="stat"><div class="num" id="statClosed">-</div><div class="label">今日已结束</div></div>
+  </div>
+
+  <main class="content">
+    <section class="conv-view" id="convView">
+      <aside class="panel">
+        <div class="list-head">
+          <div class="row">
+            <input id="keyword" placeholder="搜索会员/会话号/内容" style="flex:1">
+            <button class="btn ghost" id="searchBtn">搜索</button>
+          </div>
+          <div class="row">
+            <select id="statusFilter" style="flex:1"><option value="open">进行中</option><option value="">全部</option><option value="closed">已结束</option></select>
+            <select id="assigneeFilter" style="flex:1"><option value="">全部客服</option><option value="me">只看我的</option></select>
+          </div>
+        </div>
+        <div id="convList"><div class="empty">加载中…</div></div>
+      </aside>
+
+      <section class="panel">
+        <div class="detail-head">
+          <div style="flex:1">
+            <div class="t" id="convTitle">请选择左侧会话</div>
+            <div class="s" id="convSub">—</div>
+          </div>
+          <div class="detail-actions" id="detailActions" style="display:none">
+            <button class="btn blue" id="claimBtn">认领</button>
+            <button class="btn ghost" id="aiToggleBtn">关闭 AI</button>
+            <button class="btn ghost" id="aiReplyBtn">AI 回复</button>
+            <button class="btn danger" id="closeConvBtn">结束会话</button>
+          </div>
+        </div>
+        <div id="agentMessages"><div class="empty">选择会话后查看消息</div></div>
+        <div class="composer" id="composer" style="display:none">
+          <textarea id="replyInput" placeholder="输入回复，Enter 发送，Shift+Enter 换行"></textarea>
+          <button class="btn" id="replyBtn">发送</button>
+        </div>
+      </section>
+    </section>
+
+    <section class="knowledge-view" id="knowledgeView" hidden>
+      <div class="card">
+        <div class="toolbar">
+          <input id="kbKeyword" placeholder="搜索标题/问题/答案/关键词">
+          <select id="kbEnabled"><option value="">全部状态</option><option value="true">启用</option><option value="false">停用</option></select>
+          <button class="btn ghost" id="kbSearchBtn">搜索</button>
+          <div class="spacer"></div>
+          <button class="btn ghost" id="kbSeedBtn">写入默认知识库</button>
+          <button class="btn" id="kbNewBtn">新增知识</button>
+        </div>
+        <table>
+          <thead><tr><th style="width:52px">ID</th><th>标题 / 问题</th><th>分类</th><th>优先级</th><th>状态</th><th style="width:130px">操作</th></tr></thead>
+          <tbody id="kbBody"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody>
+        </table>
+      </div>
+
+      <div class="card" id="kbFormCard">
+        <h3 id="kbFormTitle">新增知识</h3>
+        <div class="grid">
+          <input id="kbTitle" placeholder="标题（必填）">
+          <input id="kbCategory" placeholder="分类，如：售后/物流/优惠">
+          <input id="kbQuestion" class="full" placeholder="标准问题（必填）">
+          <textarea id="kbAnswer" class="full" rows="4" placeholder="答案（必填）"></textarea>
+          <input id="kbKeywords" class="full" placeholder="关键词，用逗号分隔，如：退款,到账,售后">
+          <input id="kbPriority" type="number" placeholder="优先级（数字越大越优先）" value="0">
+          <select id="kbEnabledInput"><option value="true">启用</option><option value="false">停用</option></select>
+        </div>
+        <div style="margin-top:12px;display:flex;gap:8px">
+          <button class="btn" id="kbSaveBtn">保存</button>
+          <button class="btn ghost" id="kbResetBtn">清空/取消编辑</button>
+        </div>
+        <div class="error" id="kbError"></div>
+      </div>
+    </section>
+
+    <section class="orders-view" id="ordersView" hidden>
+      <div class="card">
+        <div class="toolbar">
+          <input id="orderKeyword" placeholder="订单号 / 会员名 / 收货人 / 手机号" style="min-width:280px">
+          <select id="orderStatus"><option value="">全部状态</option><option value="0">待付款</option><option value="1">待发货</option><option value="2">已发货</option><option value="3">已完成</option><option value="4">已关闭</option><option value="5">无效订单</option></select>
+          <button class="btn ghost" id="orderSearchBtn">查询</button>
+        </div>
+        <table>
+          <thead><tr><th>订单号</th><th>会员</th><th>状态</th><th>实付</th><th>下单时间</th><th>物流</th></tr></thead>
+          <tbody id="orderBody"><tr><td colspan="6" class="muted">输入条件查询订单</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const API = location.origin;
+const state = {
+  token: localStorage.getItem('mall_cs_admin_token') || '',
+  me: null, ws: null, current: null, messages: [], seen: new Set(),
+  editingKnowledgeId: null, currentTab: 'conv'
+};
+const $ = (id) => document.getElementById(id);
+
+async function api(path, opts = {}) {
+  const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+  if (state.token) headers.Authorization = 'Bearer ' + state.token;
+  const res = await fetch(API + path, Object.assign({}, opts, { headers }));
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+  if (!res.ok) {
+    const detail = data && data.detail ? (typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail)) : ('HTTP ' + res.status);
+    const err = new Error(detail); err.status = res.status; throw err;
+  }
+  return data;
+}
+function fmtTime(v) { if (!v) return ''; const d = new Date(v); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('zh-CN', { hour12: false }); }
+function fmtShort(v) { if (!v) return ''; const d = new Date(v); const now = new Date(); return d.toDateString() === now.toDateString() ? d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' }); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+async function boot() {
+  try {
+    state.me = await api('/api/auth/me');
+    if (state.me.kind !== 'admin') throw new Error('请使用后台管理员账号登录');
+    $('who').textContent = state.me.nickname + ' · ' + (state.me.roles || []).join('/');
+    $('loginView').style.display = 'none';
+    $('appView').style.display = 'flex';
+    await refreshStats();
+    await loadConversations();
+    connectWs();
+  } catch (err) {
+    $('loginView').style.display = 'flex';
+    $('appView').style.display = 'none';
+    $('loginError').textContent = err.message || '登录失败';
+  }
+}
+
+async function refreshStats() {
+  try {
+    const s = await api('/api/agent/stats');
+    $('statOpen').textContent = s.open_conversations;
+    $('statWaiting').textContent = s.waiting_conversations;
+    $('statUnread').textContent = s.unread_messages;
+    $('statAi').textContent = s.ai_replies_today;
+    $('statClosed').textContent = s.closed_today;
+  } catch (e) {}
+}
+
+async function loadConversations() {
+  const params = new URLSearchParams();
+  const status = $('statusFilter').value; if (status) params.set('status', status);
+  const kw = $('keyword').value.trim(); if (kw) params.set('keyword', kw);
+  const assignee = $('assigneeFilter').value; if (assignee) params.set('assignee', assignee);
+  params.set('page_size', '60');
+  try {
+    const data = await api('/api/agent/conversations?' + params.toString());
+    renderConvList(data.items);
+  } catch (err) {
+    $('convList').innerHTML = '<div class="empty">' + esc(err.message) + '</div>';
+  }
+}
+
+function renderConvList(items) {
+  if (!items.length) { $('convList').innerHTML = '<div class="empty">暂无会话</div>'; return; }
+  $('convList').innerHTML = items.map(c => {
+    const active = state.current && state.current.id === c.id ? ' active' : '';
+    return `<div class="conv-item${active}" data-id="${c.id}">
+      <div class="l1"><span class="name">${esc(c.member_nickname || c.member_username)}</span>
+        ${c.unread_for_agent > 0 ? `<span class="badge">${c.unread_for_agent}</span>` : ''}
+        <span class="time">${fmtShort(c.last_message_at)}</span></div>
+      <div class="l1" style="margin-top:4px">
+        <span class="tag ${c.status}">${c.status === 'open' ? '进行中' : '已结束'}</span>
+        ${c.ai_enabled ? '<span class="tag ai">AI</span>' : ''}
+        ${c.assignee_username ? `<span class="tag">${esc(c.assignee_username)}</span>` : '<span class="tag">待认领</span>'}
+      </div>
+      <div class="last">${esc(c.last_message || '（暂无消息）')}</div>
+    </div>`;
+  }).join('');
+  $('convList').querySelectorAll('.conv-item').forEach(el => {
+    el.onclick = () => selectConversation(Number(el.dataset.id));
+  });
+}
+
+async function selectConversation(id) {
+  try {
+    const detail = await api('/api/agent/conversations/' + id + '?limit=100');
+    state.current = detail.conversation;
+    state.messages = detail.messages;
+    renderMessages(detail.messages);
+    renderDetailHead();
+    $('composer').style.display = 'flex';
+    api('/api/agent/conversations/' + id + '/read', { method: 'POST' }).catch(() => {});
+    loadConversations(); refreshStats();
+  } catch (err) { alert(err.message); }
+}
+
+function renderDetailHead() {
+  const c = state.current;
+  if (!c) return;
+  $('convTitle').textContent = (c.member_nickname || c.member_username) + ' · ' + c.conversation_no;
+  const member = state.messages.memberInfo;
+  $('convSub').textContent = `${c.status === 'open' ? '进行中' : '已结束'} · ${c.ai_enabled ? 'AI 自动回复开启' : '人工接管'} · 创建于 ${fmtTime(c.created_at)}`;
+  $('detailActions').style.display = 'flex';
+  $('claimBtn').disabled = c.assignee_username === state.me.username;
+  $('aiToggleBtn').textContent = c.ai_enabled ? '关闭 AI' : '开启 AI';
+  $('aiReplyBtn').disabled = !c.ai_enabled || c.status !== 'open';
+  $('closeConvBtn').disabled = c.status !== 'open';
+  $('replyBtn').disabled = c.status !== 'open';
+}
+
+function renderMessages(messages) {
+  state.seen = new Set();
+  if (!messages || !messages.length) { $('agentMessages').innerHTML = '<div class="empty">暂无消息</div>'; return; }
+  $('agentMessages').innerHTML = '';
+  messages.forEach(appendMessage);
+  scrollBottom();
+}
+
+function senderName(m) { return m.sender_type === 'member' ? '会员' : m.sender_type === 'ai' ? '智能客服' : m.sender_type === 'agent' ? (m.sender_name || '客服') : '系统'; }
+
+function appendMessage(m) {
+  if (!m || state.seen.has(m.id)) return;
+  state.seen.add(m.id);
+  const cls = m.sender_type === 'member' ? 'member' : (m.sender_type === 'ai' ? 'ai' : (m.sender_type === 'agent' ? 'agent' : 'system'));
+  const wrap = document.createElement('div');
+  wrap.className = 'msg ' + cls;
+  wrap.innerHTML = `<div class="avatar">${m.sender_type === 'member' ? '会' : m.sender_type === 'ai' ? 'AI' : '客'}</div>
+    <div><div class="bubble">${esc(m.content)}</div><div class="meta">${esc(senderName(m))} · ${fmtTime(m.created_at)}</div></div>`;
+  $('agentMessages').appendChild(wrap);
+  scrollBottom();
+}
+function scrollBottom() { const el = $('agentMessages'); el.scrollTop = el.scrollHeight; }
+
+async function sendReply() {
+  const input = $('replyInput');
+  const content = input.value.trim();
+  if (!content || !state.current) return;
+  if (state.current.status !== 'open') { alert('会话已结束'); return; }
+  $('replyBtn').disabled = true;
+  try {
+    const msg = await api('/api/agent/conversations/' + state.current.id + '/messages', { method: 'POST', body: JSON.stringify({ content }) });
+    input.value = '';
+    appendMessage(msg);
+    state.current = await api('/api/agent/conversations/' + state.current.id);
+    renderDetailHead();
+  } catch (err) { alert(err.message); }
+  finally { $('replyBtn').disabled = false; input.focus(); }
+}
+
+function connectWs() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  if (state.ws) { try { state.ws.close(); } catch (e) {} }
+  state.ws = new WebSocket(proto + '://' + location.host + '/ws/agent?token=' + encodeURIComponent(state.token));
+  state.ws.onopen = () => { $('wsText').textContent = '实时连接已建立'; };
+  state.ws.onclose = () => { $('wsText').textContent = '实时连接已断开'; };
+  state.ws.onmessage = (ev) => {
+    let data; try { data = JSON.parse(ev.data); } catch (e) { return; }
+    if (data.type === 'message') {
+      if (state.current && data.conversation_id === state.current.id) {
+        appendMessage(data.message);
+        if (data.conversation) { state.current = data.conversation; renderDetailHead(); }
+        if (data.message.sender_type === 'member') {
+          api('/api/agent/conversations/' + state.current.id + '/read', { method: 'POST' }).catch(() => {});
+        }
+      }
+      if (data.conversation) {
+        loadConversations();
+        refreshStats();
+      }
+    } else if (data.type && data.type.startsWith('conversation') && data.conversation) {
+      if (state.current && data.conversation.id === state.current.id) { state.current = data.conversation; renderDetailHead(); }
+      loadConversations(); refreshStats();
+    }
+  };
+}
+
+// ---------------- 知识库 ----------------
+async function loadKnowledge() {
+  const params = new URLSearchParams({ page_size: '100' });
+  const kw = $('kbKeyword').value.trim(); if (kw) params.set('keyword', kw);
+  const en = $('kbEnabled').value; if (en) params.set('enabled', en);
+  try {
+    const data = await api('/api/agent/knowledge?' + params.toString());
+    if (!data.items.length) { $('kbBody').innerHTML = '<tr><td colspan="6" class="muted">暂无知识，可点击“写入默认知识库”</td></tr>'; return; }
+    $('kbBody').innerHTML = data.items.map(k => `<tr>
+      <td>${k.id}</td>
+      <td><div style="font-weight:600">${esc(k.title)}</div><div class="muted">${esc(k.question)}</div></td>
+      <td>${esc(k.category)}</td><td>${k.priority}</td>
+      <td>${k.enabled ? '<span class="tag open">启用</span>' : '<span class="tag closed">停用</span>'}</td>
+      <td><div class="row-actions"><button class="btn ghost" data-edit="${k.id}">编辑</button><button class="btn danger" data-del="${k.id}">删除</button></div></td>
+    </tr>`).join('');
+    $('kbBody').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editKnowledge(Number(b.dataset.edit), data.items));
+    $('kbBody').querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteKnowledge(Number(b.dataset.del)));
+  } catch (err) { $('kbBody').innerHTML = '<tr><td colspan="6" class="muted">' + esc(err.message) + '</td></tr>'; }
+}
+
+function editKnowledge(id, items) {
+  const k = items.find(x => x.id === id);
+  if (!k) return;
+  state.editingKnowledgeId = id;
+  $('kbFormTitle').textContent = '编辑知识 #' + id;
+  $('kbTitle').value = k.title; $('kbCategory').value = k.category;
+  $('kbQuestion').value = k.question; $('kbAnswer').value = k.answer;
+  $('kbKeywords').value = k.keywords || ''; $('kbPriority').value = k.priority;
+  $('kbEnabledInput').value = String(k.enabled);
+  $('kbFormCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function resetKnowledgeForm() {
+  state.editingKnowledgeId = null;
+  $('kbFormTitle').textContent = '新增知识';
+  ['kbTitle','kbCategory','kbQuestion','kbAnswer','kbKeywords'].forEach(id => $(id).value = '');
+  $('kbPriority').value = '0'; $('kbEnabledInput').value = 'true'; $('kbError').textContent = '';
+}
+
+async function saveKnowledge() {
+  const payload = {
+    title: $('kbTitle').value.trim(), category: $('kbCategory').value.trim() || '通用',
+    question: $('kbQuestion').value.trim(), answer: $('kbAnswer').value.trim(),
+    keywords: $('kbKeywords').value.trim() || null, priority: Number($('kbPriority').value) || 0,
+    enabled: $('kbEnabledInput').value === 'true'
+  };
+  if (!payload.title || !payload.question || !payload.answer) { $('kbError').textContent = '标题、问题、答案必填'; return; }
+  try {
+    if (state.editingKnowledgeId) {
+      await api('/api/agent/knowledge/' + state.editingKnowledgeId, { method: 'PUT', body: JSON.stringify(payload) });
+    } else {
+      await api('/api/agent/knowledge', { method: 'POST', body: JSON.stringify(payload) });
+    }
+    resetKnowledgeForm(); loadKnowledge();
+  } catch (err) { $('kbError').textContent = err.message; }
+}
+
+async function deleteKnowledge(id) {
+  if (!confirm('确定删除知识 #' + id + ' 吗？')) return;
+  try { await api('/api/agent/knowledge/' + id, { method: 'DELETE' }); loadKnowledge(); }
+  catch (err) { alert(err.message); }
+}
+
+// ---------------- 订单 ----------------
+async function searchOrders() {
+  const params = new URLSearchParams({ page_size: '20' });
+  const kw = $('orderKeyword').value.trim(); if (kw) params.set('keyword', kw);
+  const st = $('orderStatus').value; if (st !== '') params.set('status', st);
+  try {
+    const data = await api('/api/agent/orders?' + params.toString());
+    if (!data.items.length) { $('orderBody').innerHTML = '<tr><td colspan="6" class="muted">没有查到订单</td></tr>'; return; }
+    $('orderBody').innerHTML = data.items.map(o => `<tr>
+      <td>${esc(o.order_sn)}</td><td>${esc(o.member_username || '')}</td>
+      <td>${esc(o.status_text)}</td><td>¥${o.pay_amount == null ? '—' : o.pay_amount}</td>
+      <td>${fmtTime(o.create_time)}</td>
+      <td>${esc(o.delivery_company || '')} ${esc(o.delivery_sn || '')}</td></tr>`).join('');
+  } catch (err) { $('orderBody').innerHTML = '<tr><td colspan="6" class="muted">' + esc(err.message) + '</td></tr>'; }
+}
+
+function switchTab(tab) {
+  state.currentTab = tab;
+  ['conv','knowledge','orders'].forEach(t => {
+    $('tab' + t[0].toUpperCase() + t.slice(1)).classList.toggle('active', t === tab);
+  });
+  $('convView').hidden = tab !== 'conv';
+  $('knowledgeView').hidden = tab !== 'knowledge';
+  $('ordersView').hidden = tab !== 'orders';
+  if (tab === 'knowledge') loadKnowledge();
+}
+
+// ---------------- 绑定 ----------------
+$('loginBtn').onclick = async () => {
+  const token = $('tokenInput').value.trim();
+  if (!token) { $('loginError').textContent = '请先粘贴 Token'; return; }
+  state.token = token; localStorage.setItem('mall_cs_admin_token', token); await boot();
+};
+$('clearBtn').onclick = () => { $('tokenInput').value = ''; localStorage.removeItem('mall_cs_admin_token'); };
+$('logoutBtn').onclick = () => { localStorage.removeItem('mall_cs_admin_token'); if (state.ws) state.ws.close(); location.reload(); };
+$('refreshBtn').onclick = () => { loadConversations(); refreshStats(); };
+$('searchBtn').onclick = loadConversations;
+$('keyword').addEventListener('keydown', e => { if (e.key === 'Enter') loadConversations(); });
+$('statusFilter').onchange = loadConversations;
+$('assigneeFilter').onchange = loadConversations;
+$('replyBtn').onclick = sendReply;
+$('replyInput').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendReply(); } });
+$('claimBtn').onclick = async () => {
+  if (!state.current) return;
+  try { state.current = await api('/api/agent/conversations/' + state.current.id + '/claim', { method: 'POST' }); renderDetailHead(); loadConversations(); }
+  catch (err) { alert(err.message); }
+};
+$('closeConvBtn').onclick = async () => {
+  if (!state.current || !confirm('确定结束该会话吗？')) return;
+  try { state.current = await api('/api/agent/conversations/' + state.current.id + '/close', { method: 'POST' }); renderDetailHead(); loadConversations(); }
+  catch (err) { alert(err.message); }
+};
+$('aiToggleBtn').onclick = async () => {
+  if (!state.current) return;
+  try { state.current = await api('/api/agent/conversations/' + state.current.id + '/ai-toggle', { method: 'POST', body: JSON.stringify({ enabled: !state.current.ai_enabled }) }); renderDetailHead(); loadConversations(); }
+  catch (err) { alert(err.message); }
+};
+$('aiReplyBtn').onclick = async () => {
+  if (!state.current) return;
+  try { await api('/api/agent/conversations/' + state.current.id + '/ai-reply', { method: 'POST' }); }
+  catch (err) { alert(err.message); }
+};
+$('tabConv').onclick = () => switchTab('conv');
+$('tabKnowledge').onclick = () => switchTab('knowledge');
+$('tabOrders').onclick = () => switchTab('orders');
+$('kbSearchBtn').onclick = loadKnowledge;
+$('kbKeyword').addEventListener('keydown', e => { if (e.key === 'Enter') loadKnowledge(); });
+$('kbEnabled').onchange = loadKnowledge;
+$('kbNewBtn').onclick = resetKnowledgeForm;
+$('kbResetBtn').onclick = resetKnowledgeForm;
+$('kbSaveBtn').onclick = saveKnowledge;
+$('kbSeedBtn').onclick = async () => {
+  try { const r = await api('/api/agent/knowledge/seed', { method: 'POST' }); alert('写入 ' + r.created + ' 条'); loadKnowledge(); }
+  catch (err) { alert(err.message); }
+};
+$('orderSearchBtn').onclick = searchOrders;
+$('orderKeyword').addEventListener('keydown', e => { if (e.key === 'Enter') searchOrders(); });
+window.addEventListener('beforeunload', () => { if (state.ws) state.ws.close(); });
+
+if (state.token) { $('tokenInput').value = state.token; boot(); }
+</script>
+</body>
+</html>
