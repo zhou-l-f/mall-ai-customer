@@ -10,7 +10,7 @@
 
 | 模块 | 能力 |
 | --- | --- |
-| 登录态 | 复用 mall-portal / mall-admin 的 JWT（HS512、毫秒级 `exp`、`Authorization: Bearer`），会员与管理员分 realm 校验 |
+| 登录态 | 复用 mall-portal / mall-admin 的 JWT（Hutool 默认 HS256，兼容 HS512；毫秒级 `exp`、`Authorization: Bearer`），会员与管理员分 realm 校验 |
 | 会话 | 会员维度自动获取/创建开放会话、消息分页、已读、关闭、重新发起 |
 | 用户侧 | 发送文字消息、AI 自动回复、查看自己的订单及详情、WebSocket 实时收消息 |
 | 商户侧 | 会话列表（状态/关键词/只看我的）、认领、人工回复、关闭、AI 开关、手动触发 AI、统计卡片 |
@@ -146,7 +146,7 @@ $login = Invoke-RestMethod -Method Post -Uri http://localhost:8080/admin/login `
 $login.token
 ```
 
-把 Token 粘贴到演示页顶部输入框即可。JWT 规则与 `mall-security` 保持一致：HS512、`sub`=用户名、`exp`=毫秒时间戳、请求头 `Authorization: Bearer <token>`；会员 Token 只能用会员接口，管理员 Token 只能用客服接口。
+把 Token 粘贴到演示页顶部输入框即可。JWT 规则与 `mall-security` 保持一致：Hutool 默认 HS256（本服务同时兼容 HS512 历史 Token）、`sub`=用户名、`exp`=毫秒时间戳、请求头 `Authorization: Bearer <token>`；会员 Token 只能用会员接口，管理员 Token 只能用客服接口。
 
 ## 5. API 一览
 
@@ -227,7 +227,7 @@ python -m pytest tests -q
 
 - 使用 SQLite + `httpx.ASGITransport`，不依赖 MySQL/Redis/DeepSeek。
 - 当前覆盖：认证与越权、会话生命周期、会员/客服接口、订单权限、知识库 CRUD、WebSocket 连接池、AI 工作流幂等与降级。
-- 最近结果：**30 passed**。
+- 最近结果：**32 passed**。
 
 ## 8. 生产部署注意事项
 

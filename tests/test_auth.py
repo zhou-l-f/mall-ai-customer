@@ -70,3 +70,26 @@ async def test_unknown_user_token(client, settings):
         "/api/auth/me", headers={"Authorization": f"Bearer {token}"}
     )
     assert response.status_code == 401
+
+
+async def test_create_token_matches_hutool_hs256(settings):
+    """mall-security 的 Hutool JWTUtil 默认签发 HS256。"""
+    from app.auth import create_token
+
+    token = create_token("testmember", settings.jwt_member_secret)
+    assert jwt.get_unverified_header(token)["alg"] == "HS256"
+
+
+async def test_accepts_legacy_hs512_token(client, settings):
+    """历史上用 HS512 签发的 Token 仍可登录。"""
+    now = int(time.time() * 1000)
+    token = jwt.encode(
+        {"sub": "testmember", "created": now, "exp": now + 60_000},
+        settings.jwt_member_secret,
+        algorithm="HS512",
+    )
+    response = await client.get(
+        "/api/auth/me", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert response.status_code == 200
+    assert response.json()["username"] == "testmember"

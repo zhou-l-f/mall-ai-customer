@@ -1,7 +1,8 @@
 """JWT 鉴权。
 
 与 mall_backend/mall-security 的 JwtTokenUtil 保持一致：
-- 算法 HS512
+- mall-security 使用 Hutool JWTUtil.createToken(payload, key)，实际签发 HS256；
+  为兼容历史 Token，这里同时接受 HS256 / HS512
 - 请求头 Authorization: Bearer <token>
 - payload.sub 为用户名，payload.exp 为毫秒时间戳
 - 会员 Token 使用 jwt.secret=mall-portal-secret
@@ -23,7 +24,10 @@ from app.config import Settings
 from app.db import get_session
 from app.models import ums_admin_role_relation_table, ums_admin_table, ums_member_table, ums_role_table
 
-ALGORITHM = "HS512"
+# mall-security 的 Hutool JWTUtil.createToken(payload, key) 默认签发 HS256；
+# 部分历史实现/网关可能使用 HS512，解码时两种都接受。
+ALGORITHM = "HS256"
+SUPPORTED_ALGORITHMS = ["HS256", "HS512"]
 
 
 class AuthError(Exception):
@@ -63,7 +67,7 @@ def decode_token(token: str, secret: str, settings: Settings) -> dict | None:
         payload = jwt.decode(
             token,
             secret,
-            algorithms=[ALGORITHM],
+            algorithms=SUPPORTED_ALGORITHMS,
             options={"verify_exp": False, "verify_aud": False},
         )
     except jwt.InvalidTokenError:
