@@ -19,6 +19,7 @@ class PrincipalOut(BaseModel):
     nickname: str
     icon: str | None = None
     roles: list[str] = Field(default_factory=list)
+    resources: list[str] = Field(default_factory=list)
 
 
 class ConversationOut(ORMModel):
@@ -184,3 +185,76 @@ class HealthOut(BaseModel):
     redis: str
     ai: str
     time: datetime
+
+
+class CompensationOut(ORMModel):
+    id: int
+    trace_id: str | None = None
+    conversation_id: int
+    message_id: int | None = None
+    member_id: int
+    order_id: int | None = None
+    order_sn: str | None = None
+    issue_type: str
+    issue_summary: str
+    evidence: str | None = None
+    confidence: float
+    proposed_type: str
+    proposed_amount: float | None = None
+    reason: str | None = None
+    risk_flags: list[Any] = Field(default_factory=list)
+    status: str
+    reviewed_by: int | None = None
+    reviewed_by_name: str | None = None
+    review_note: str | None = None
+    final_type: str | None = None
+    final_amount: float | None = None
+    created_at: datetime
+    reviewed_at: datetime | None = None
+
+
+class CompensationReview(BaseModel):
+    status: Literal["approved", "rejected"]
+    final_type: Literal[
+        "partial_refund", "full_refund_return", "replacement", "none"
+    ] | None = None
+    final_amount: float | None = Field(default=None, ge=0)
+    review_note: str | None = Field(default=None, max_length=2000)
+
+
+class VectorSearchHit(BaseModel):
+    knowledge_id: int
+    title: str
+    category: str
+    answer: str
+    score: float
+    chunk: str
+
+
+class VectorSearchResult(BaseModel):
+    query: str
+    items: list[VectorSearchHit]
+    stats: dict[str, Any]
+
+
+class AiRunOut(ORMModel):
+    id: int
+    trace_id: str | None = None
+    conversation_id: int
+    member_id: int
+    message_id: int | None = None
+    intent: str | None = None
+    action: str | None = None
+    confidence: float | None = None
+    reply: str | None = None
+    tool_calls: list[Any] = Field(default_factory=list)
+    model: str | None = None
+    user_feedback: str | None = None
+    normalized: dict[str, Any] | None = None
+    trace: dict[str, Any] | None = None
+    token_usage: dict[str, Any] | None = None
+    guardrail_flags: list[Any] = Field(default_factory=list)
+    latency_ms: int | None = None
+    success: bool = True
+    error: str | None = None
+    created_at: datetime

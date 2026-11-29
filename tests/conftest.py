@@ -6,12 +6,20 @@ from datetime import datetime, timedelta
 
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import insert
+from sqlalchemy import insert, select
 
 from app.auth import create_token
 from app.config import Settings
 from app.main import create_app
-from app.models import oms_order_item_table, oms_order_table, ums_admin_table, ums_member_table
+from app.models import (
+    oms_order_item_table,
+    oms_order_table,
+    ums_admin_role_relation_table,
+    ums_admin_table,
+    ums_member_table,
+    ums_role_table,
+)
+from app.services.rbac_service import CS_ROLE_NAME
 
 ORDER_SN = "SK20261129000000000001"
 
@@ -107,6 +115,18 @@ async def seeded(app):
                 product_price=189.00,
                 product_quantity=1,
                 product_attr="黑色;M",
+            )
+        )
+        role_id = (
+            await session.execute(
+                select(ums_role_table.c.id).where(
+                    ums_role_table.c.name == CS_ROLE_NAME
+                )
+            )
+        ).scalar_one()
+        await session.execute(
+            insert(ums_admin_role_relation_table).values(
+                id=1, admin_id=1, role_id=role_id
             )
         )
         await session.commit()

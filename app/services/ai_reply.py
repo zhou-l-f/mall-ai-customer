@@ -64,6 +64,7 @@ async def run_ai_reply(app, conversation_id: int, trigger_message_id: int | None
                 question=last.content,
                 history=history,
                 manager=manager,
+                message_id=last.id,
             )
         except Exception as exc:  # noqa: BLE001 - 兜底，避免用户消息无人应答
             logger.exception("AI 工作流执行失败 conversation_id=%s", conversation_id)
@@ -106,14 +107,21 @@ async def run_ai_reply(app, conversation_id: int, trigger_message_id: int | None
             return None
 
         run = AiRun(
+            trace_id=state.get("trace_id"),
             conversation_id=conversation_id,
             member_id=conv.member_id,
-            message_id=state.get("message_id"),
+            message_id=state.get("message_id_out"),
             intent=state.get("intent"),
             action=state.get("action"),
             confidence=state.get("confidence"),
             reply=state.get("reply"),
             tool_calls=state.get("tool_calls") or [],
+            model=state.get("model"),
+            user_feedback=state.get("user_feedback"),
+            normalized=state.get("normalized"),
+            trace=state.get("trace"),
+            token_usage=state.get("token_usage") or {},
+            guardrail_flags=state.get("guardrail_flags") or [],
             latency_ms=state.get("latency_ms"),
             success=True,
         )
@@ -121,8 +129,8 @@ async def run_ai_reply(app, conversation_id: int, trigger_message_id: int | None
         await session.commit()
 
         ai_message = None
-        if state.get("message_id"):
-            row = await session.get(Message, state["message_id"])
+        if state.get("message_id_out"):
+            row = await session.get(Message, state["message_id_out"])
             if row is not None:
                 ai_message = MessageOut.model_validate(row)
 

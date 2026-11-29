@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import Principal, get_admin
+from app.auth import Principal, get_cs_agent
 from app.db import get_session
 from app.schemas import (
     AgentStats,
@@ -29,7 +29,7 @@ router = APIRouter(prefix="/api/agent", tags=["chat-agent"])
 
 @router.get("/stats", response_model=AgentStats, summary="客服工作台统计")
 async def stats(
-    principal: Principal = Depends(get_admin),
+    principal: Principal = Depends(get_cs_agent),
     session: AsyncSession = Depends(get_session),
 ):
     return AgentStats(**await conversation_service.agent_stats(session))
@@ -42,7 +42,7 @@ async def list_conversations(
     assignee: str | None = Query(default=None, description="me 或客服用户名"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-    principal: Principal = Depends(get_admin),
+    principal: Principal = Depends(get_cs_agent),
     session: AsyncSession = Depends(get_session),
 ):
     assignee_username = principal.username if assignee == "me" else assignee
@@ -71,7 +71,7 @@ async def get_conversation(
     conversation_id: int,
     before_id: int | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
-    principal: Principal = Depends(get_admin),
+    principal: Principal = Depends(get_cs_agent),
     session: AsyncSession = Depends(get_session),
 ):
     conv = await conversation_service.get_conversation(session, conversation_id)
@@ -95,7 +95,7 @@ async def list_messages(
     conversation_id: int,
     before_id: int | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
-    principal: Principal = Depends(get_admin),
+    principal: Principal = Depends(get_cs_agent),
     session: AsyncSession = Depends(get_session),
 ):
     await conversation_service.get_conversation(session, conversation_id)
@@ -111,7 +111,7 @@ async def list_messages(
 )
 async def mark_read(
     conversation_id: int,
-    principal: Principal = Depends(get_admin),
+    principal: Principal = Depends(get_cs_agent),
     session: AsyncSession = Depends(get_session),
 ):
     conv = await conversation_service.get_conversation(session, conversation_id)
@@ -127,7 +127,7 @@ async def mark_read(
 )
 async def claim(
     conversation_id: int,
-    principal: Principal = Depends(get_admin),
+    principal: Principal = Depends(get_cs_agent),
     session: AsyncSession = Depends(get_session),
 ):
     conv = await conversation_service.get_conversation(session, conversation_id)
@@ -148,7 +148,7 @@ async def claim(
 async def reply(
     conversation_id: int,
     payload: MessageCreate,
-    principal: Principal = Depends(get_admin),
+    principal: Principal = Depends(get_cs_agent),
     session: AsyncSession = Depends(get_session),
 ):
     conv = await conversation_service.get_conversation(session, conversation_id)
@@ -183,7 +183,7 @@ async def reply(
 )
 async def close(
     conversation_id: int,
-    principal: Principal = Depends(get_admin),
+    principal: Principal = Depends(get_cs_agent),
     session: AsyncSession = Depends(get_session),
 ):
     conv = await conversation_service.get_conversation(session, conversation_id)
@@ -202,7 +202,7 @@ async def close(
 async def ai_toggle(
     conversation_id: int,
     payload: AiToggle,
-    principal: Principal = Depends(get_admin),
+    principal: Principal = Depends(get_cs_agent),
     session: AsyncSession = Depends(get_session),
 ):
     conv = await conversation_service.get_conversation(session, conversation_id)
@@ -221,7 +221,7 @@ async def trigger_ai_reply(
     conversation_id: int,
     request: Request,
     background: BackgroundTasks,
-    principal: Principal = Depends(get_admin),
+    principal: Principal = Depends(get_cs_agent),
     session: AsyncSession = Depends(get_session),
 ):
     conv = await conversation_service.get_conversation(session, conversation_id)
@@ -242,7 +242,7 @@ async def search_orders(
     status: int | None = Query(default=None, ge=0, le=5),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=10, ge=1, le=50),
-    principal: Principal = Depends(get_admin),
+    principal: Principal = Depends(get_cs_agent),
     session: AsyncSession = Depends(get_session),
 ):
     rows, total = await order_service.search_orders(
@@ -254,7 +254,7 @@ async def search_orders(
 @router.get("/orders/{order_sn}", response_model=OrderOut, summary="订单详情")
 async def order_detail(
     order_sn: str,
-    principal: Principal = Depends(get_admin),
+    principal: Principal = Depends(get_cs_agent),
     session: AsyncSession = Depends(get_session),
 ):
     order = await order_service.find_order_by_sn(session, order_sn)
@@ -273,7 +273,7 @@ async def list_knowledge(
     enabled: bool | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
-    principal: Principal = Depends(get_admin),
+    principal: Principal = Depends(get_cs_agent),
     session: AsyncSession = Depends(get_session),
 ):
     rows, total = await knowledge_service.list_knowledge(
@@ -295,7 +295,7 @@ async def list_knowledge(
 @router.post("/knowledge", response_model=KnowledgeOut, summary="新增知识")
 async def create_knowledge(
     payload: KnowledgeCreate,
-    principal: Principal = Depends(get_admin),
+    principal: Principal = Depends(get_cs_agent),
     session: AsyncSession = Depends(get_session),
 ):
     entry = await knowledge_service.create_knowledge(session, payload)
@@ -307,7 +307,7 @@ async def create_knowledge(
 async def update_knowledge(
     knowledge_id: int,
     payload: KnowledgeUpdate,
-    principal: Principal = Depends(get_admin),
+    principal: Principal = Depends(get_cs_agent),
     session: AsyncSession = Depends(get_session),
 ):
     entry = await knowledge_service.get_knowledge(session, knowledge_id)
@@ -321,7 +321,7 @@ async def update_knowledge(
 @router.delete("/knowledge/{knowledge_id}", summary="删除知识")
 async def delete_knowledge(
     knowledge_id: int,
-    principal: Principal = Depends(get_admin),
+    principal: Principal = Depends(get_cs_agent),
     session: AsyncSession = Depends(get_session),
 ):
     entry = await knowledge_service.get_knowledge(session, knowledge_id)
@@ -334,7 +334,7 @@ async def delete_knowledge(
 
 @router.post("/knowledge/seed", summary="写入默认知识库")
 async def seed_knowledge(
-    principal: Principal = Depends(get_admin),
+    principal: Principal = Depends(get_cs_agent),
     session: AsyncSession = Depends(get_session),
 ):
     count = await knowledge_service.seed_default_knowledge(session)

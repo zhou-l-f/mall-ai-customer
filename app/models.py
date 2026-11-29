@@ -22,6 +22,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -91,6 +92,7 @@ class AiRun(Base):
     __tablename__ = "cs_ai_run"
 
     id: Mapped[int] = mapped_column(PKType, primary_key=True, autoincrement=True)
+    trace_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
     conversation_id: Mapped[int] = mapped_column(BigInteger, index=True)
     member_id: Mapped[int] = mapped_column(BigInteger, index=True)
     message_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
@@ -99,6 +101,12 @@ class AiRun(Base):
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     reply: Mapped[str | None] = mapped_column(Text, nullable=True)
     tool_calls: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    model: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_feedback: Mapped[str | None] = mapped_column(Text, nullable=True)
+    normalized: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    trace: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    token_usage: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    guardrail_flags: Mapped[list | None] = mapped_column(JSON, nullable=True)
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     success: Mapped[bool] = mapped_column(Boolean, default=True)
     error: Mapped[str | None] = mapped_column(String(500), nullable=True)
@@ -118,6 +126,70 @@ class Knowledge(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class KnowledgeVector(Base):
+    """知识库向量块。
+
+    默认使用本地 hashing embedding（无外部模型依赖），embedding 以 JSON 数组保存，
+    便于小规模知识库在 Python 侧做余弦检索；数据量大时可平滑替换为向量数据库。
+    """
+
+    __tablename__ = "cs_knowledge_vector"
+
+    id: Mapped[int] = mapped_column(PKType, primary_key=True, autoincrement=True)
+    knowledge_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("cs_knowledge.id", ondelete="CASCADE"), index=True
+    )
+    chunk_index: Mapped[int] = mapped_column(Integer, default=0)
+    content: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    dim: Mapped[int] = mapped_column(Integer, default=0)
+    model: Mapped[str] = mapped_column(String(64), default="local-hash-v1")
+    content_hash: Mapped[str] = mapped_column(String(64), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+    __table_args__ = (
+        UniqueConstraint("knowledge_id", "chunk_index", name="uk_cs_kv_knowledge_chunk"),
+    )
+
+
+class CompensationRequest(Base):
+    """AI 补偿/退货退款协助申请草稿。
+
+    AI 只能创建 pending_agent_review 草稿，必须由客服人工修改并确认，
+    不会直接触发支付或退款。
+    """
+
+    __tablename__ = "cs_compensation_request"
+
+    id: Mapped[int] = mapped_column(PKType, primary_key=True, autoincrement=True)
+    trace_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
+    conversation_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    message_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    member_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    order_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    order_sn: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
+
+    issue_type: Mapped[str] = mapped_column(String(32), default="other")
+    issue_summary: Mapped[str] = mapped_column(Text)
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    confidence: Mapped[float] = mapped_column(Float, default=0)
+    proposed_type: Mapped[str] = mapped_column(String(32), default="none")
+    proposed_amount: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    risk_flags: Mapped[list | None] = mapped_column(JSON, nullable=True)
+
+    status: Mapped[str] = mapped_column(
+        String(32), default="pending_agent_review", index=True
+    )
+    reviewed_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    reviewed_by_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    final_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    final_amount: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 # --------------------------------------------------------------------------
@@ -172,6 +244,34 @@ ums_admin_role_relation_table = Table(
     Column("id", BigInteger, primary_key=True),
     Column("admin_id", BigInteger),
     Column("role_id", BigInteger),
+)
+
+ums_resource_table = Table(
+    "ums_resource",
+    mall_metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("create_time", DateTime),
+    Column("name", String(200)),
+    Column("url", String(200)),
+    Column("description", String(500)),
+    Column("category_id", BigInteger),
+)
+
+ums_role_resource_relation_table = Table(
+    "ums_role_resource_relation",
+    mall_metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("role_id", BigInteger),
+    Column("resource_id", BigInteger),
+)
+
+ums_resource_category_table = Table(
+    "ums_resource_category",
+    mall_metadata,
+    Column("id", BigInteger, primary_key=True),
+    Column("create_time", DateTime),
+    Column("name", String(200)),
+    Column("sort", Integer),
 )
 
 oms_order_table = Table(

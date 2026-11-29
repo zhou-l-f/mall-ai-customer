@@ -18,7 +18,8 @@ python-dotenv>=1.0
 
 # LangGraph + DeepSeek（OpenAI 兼容）
 langgraph>=0.2.60
-langchain-openai>=0.2,<2
+langchain-openai
+bcrypt>=4.0,<6
 
 # 测试
 pytest>=8

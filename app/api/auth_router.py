@@ -19,4 +19,5 @@ async def me(principal: Principal = Depends(get_principal)) -> PrincipalOut:
         nickname=principal.display_name,
         icon=principal.icon,
         roles=principal.roles,
+        resources=principal.resources,
     )

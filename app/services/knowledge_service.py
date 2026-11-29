@@ -8,6 +8,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Knowledge, now
+from app.services import embedding_service
 
 _STRIP_RE = re.compile(r"[\s,，。！？!?、；;：:（）()【】\[\]\"'“”‘’·]+")
 
@@ -192,15 +193,36 @@ def score_entry(query: str, entry: Knowledge) -> float:
 
 
 async def search_knowledge(
-    session: AsyncSession, query: str, *, limit: int = 3, threshold: float = 3.0
+    session: AsyncSession,
+    query: str,
+    *,
+    limit: int = 3,
+    threshold: float = 3.0,
+    use_vector: bool = True,
+    dim: int = 512,
+    vector_min_score: float = 0.12,
 ) -> list[tuple[Knowledge, float]]:
     entries = (
         await session.execute(select(Knowledge).where(Knowledge.enabled.is_(True)))
     ).scalars().all()
     scored = [(entry, score_entry(query, entry)) for entry in entries]
-    scored = [item for item in scored if item[1] >= threshold]
-    scored.sort(key=lambda item: (item[1], item[0].priority or 0), reverse=True)
-    return scored[:limit]
+    merged: dict[int, tuple[Knowledge, float]] = {
+        entry.id: (entry, score) for entry, score in scored if score >= threshold
+    }
+
+    if use_vector:
+        for entry, similarity, _chunk in await embedding_service.vector_search(
+            session, query, limit=max(limit * 2, 5), min_score=vector_min_score, dim=dim
+        ):
+            vector_score = round(2.8 + similarity * 5.0, 2)
+            previous = merged.get(entry.id)
+            if previous is None or vector_score > previous[1]:
+                merged[entry.id] = (entry, vector_score)
+
+    ranked = sorted(
+        merged.values(), key=lambda item: (item[1], item[0].priority or 0), reverse=True
+    )
+    return ranked[:limit]
 
 
 # ----------------------------------------------------------------------
@@ -251,7 +273,9 @@ async def get_knowledge(session: AsyncSession, knowledge_id: int) -> Knowledge |
     return await session.get(Knowledge, knowledge_id)
 
 
-async def create_knowledge(session: AsyncSession, data) -> Knowledge:
+async def create_knowledge(
+    session: AsyncSession, data, *, dim: int = 512, model: str = "local-hash-v1"
+) -> Knowledge:
     entry = Knowledge(
         title=data.title,
         category=data.category,
@@ -265,18 +289,28 @@ async def create_knowledge(session: AsyncSession, data) -> Knowledge:
     )
     session.add(entry)
     await session.flush()
+    await embedding_service.index_knowledge(session, entry, dim=dim, model=model)
     return entry
 
 
-async def update_knowledge(session: AsyncSession, entry: Knowledge, data) -> Knowledge:
+async def update_knowledge(
+    session: AsyncSession,
+    entry: Knowledge,
+    data,
+    *,
+    dim: int = 512,
+    model: str = "local-hash-v1",
+) -> Knowledge:
     values = data.model_dump(exclude_unset=True)
     for field, value in values.items():
         setattr(entry, field, value)
     entry.updated_at = now()
     await session.flush()
+    await embedding_service.index_knowledge(session, entry, dim=dim, model=model)
     return entry
 
 
 async def delete_knowledge(session: AsyncSession, entry: Knowledge) -> None:
+    await embedding_service.delete_knowledge_vectors(session, entry.id)
     await session.delete(entry)
     await session.flush()

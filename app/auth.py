@@ -22,7 +22,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
 from app.db import get_session
-from app.models import ums_admin_role_relation_table, ums_admin_table, ums_member_table, ums_role_table
+from app.models import (
+    ums_admin_role_relation_table,
+    ums_admin_table,
+    ums_member_table,
+    ums_resource_table,
+    ums_role_resource_relation_table,
+    ums_role_table,
+)
 
 # mall-security 的 Hutool JWTUtil.createToken(payload, key) 默认签发 HS256；
 # 部分历史实现/网关可能使用 HS512，解码时两种都接受。
@@ -33,9 +40,10 @@ SUPPORTED_ALGORITHMS = ["HS256", "HS512"]
 class AuthError(Exception):
     """鉴权失败。"""
 
-    def __init__(self, message: str = "未登录或登录已过期"):
+    def __init__(self, message: str = "未登录或登录已过期", status_code: int = 401):
         super().__init__(message)
         self.message = message
+        self.status_code = status_code
 
 
 @dataclass(slots=True)
@@ -46,10 +54,14 @@ class Principal:
     nickname: str = ""
     icon: str | None = None
     roles: list[str] = field(default_factory=list)
+    resources: list[str] = field(default_factory=list)
 
     @property
     def display_name(self) -> str:
         return self.nickname or self.username
+
+    def has_any_role(self, names: list[str]) -> bool:
+        return bool(set(self.roles) & set(names))
 
 
 def extract_bearer(authorization: str | None, settings: Settings) -> str | None:
@@ -149,6 +161,26 @@ async def _load_admin(session: AsyncSession, username: str) -> Principal | None:
             .where(ums_admin_role_relation_table.c.admin_id == row["id"])
         )
     ).scalars().all()
+    resources = (
+        await session.execute(
+            select(ums_resource_table.c.url)
+            .select_from(
+                ums_resource_table.join(
+                    ums_role_resource_relation_table,
+                    ums_resource_table.c.id
+                    == ums_role_resource_relation_table.c.resource_id,
+                ).join(
+                    ums_role_table,
+                    ums_role_table.c.id == ums_role_resource_relation_table.c.role_id,
+                ).join(
+                    ums_admin_role_relation_table,
+                    ums_admin_role_relation_table.c.role_id == ums_role_table.c.id,
+                )
+            )
+            .where(ums_admin_role_relation_table.c.admin_id == row["id"])
+            .distinct()
+        )
+    ).scalars().all()
     return Principal(
         kind="admin",
         id=int(row["id"]),
@@ -156,6 +188,7 @@ async def _load_admin(session: AsyncSession, username: str) -> Principal | None:
         nickname=row["nick_name"] or row["username"],
         icon=row["icon"],
         roles=[r for r in roles if r],
+        resources=[r for r in resources if r],
     )
 
 
@@ -228,4 +261,22 @@ async def get_admin(
     principal = await authenticate(session, token, settings, realm="admin")
     if not principal:
         raise AuthError("请使用后台管理员账号登录")
+    return principal
+
+
+async def get_cs_agent(
+    request: Request,
+    principal: Principal = Depends(get_admin),
+) -> Principal:
+    """客服侧接口：要求“客服管理员”或“超级管理员”角色。
+
+    客服服务复用 mall-admin 的 RBAC 数据，但权限判定在 FastAPI 侧完成；
+    mall-admin 只负责登录和签发 Token。
+    """
+    settings: Settings = request.app.state.settings
+    if not principal.has_any_role(settings.cs_agent_role_list):
+        raise AuthError(
+            "当前账号没有客服工作台权限，请联系超级管理员分配“客服管理员”角色",
+            status_code=403,
+        )
     return principal

@@ -14,14 +14,23 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from app import __version__
-from app.api import agent_router, auth_router, chat_router, ws_router
+from app.api import (
+    agent_router,
+    auth_router,
+    chat_router,
+    compensation_router,
+    ws_router,
+)
 from app.auth import AuthError
 from app.config import Settings, get_settings
 from app.db import build_engine, build_sessionmaker, init_db
+from app.mcp_server import router as mcp_router
 from app.schemas import HealthOut
-from app.services import conversation_service, knowledge_service
+from app.services import conversation_service, embedding_service, knowledge_service
 from app.services.ai_service import AIService
 from app.services.agent_graph import CustomerServiceWorkflow
+from app.services.mcp_client import McpClient
+from app.services.rbac_service import seed_cs_rbac
 from app.ws_manager import manager
 
 logging.basicConfig(
@@ -45,16 +54,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.sessionmaker = sessionmaker
 
         await init_db(engine, settings)
+        if settings.rbac_auto_seed:
+            async with sessionmaker() as session:
+                created = await seed_cs_rbac(
+                    session, demo_password=settings.cs_demo_admin_password
+                )
+                await session.commit()
+            if any(created.values()):
+                logger.info("已初始化客服 RBAC: %s", created)
         if settings.seed_knowledge:
             async with sessionmaker() as session:
                 created = await knowledge_service.seed_default_knowledge(session)
+                if created:
+                    logger.info("已写入 %s 条默认知识库", created)
+                if settings.knowledge_vector_enabled:
+                    indexed = await embedding_service.reindex_all(
+                        session,
+                        dim=settings.embedding_dim,
+                        model=settings.embedding_model,
+                    )
+                    logger.info("知识库向量索引完成 chunks=%s", indexed)
                 await session.commit()
-            if created:
-                logger.info("已写入 %s 条默认知识库", created)
 
         ai_service = AIService(settings)
         app.state.ai_service = ai_service
-        app.state.workflow = CustomerServiceWorkflow(settings, ai_service)
+        app.state.mcp_client = McpClient(settings, app)
+        app.state.workflow = CustomerServiceWorkflow(
+            settings, ai_service, app.state.mcp_client
+        )
         app.state.ws_manager = manager
         logger.info(
             "mall-customer started env=%s db=%s ai=%s",
@@ -88,11 +115,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth_router.router)
     app.include_router(chat_router.router)
     app.include_router(agent_router.router)
+    app.include_router(compensation_router.router)
     app.include_router(ws_router.router)
+    if settings.mcp_enabled and settings.mcp_path:
+        app.include_router(mcp_router, prefix=settings.mcp_path)
 
     @app.exception_handler(AuthError)
     async def auth_error_handler(request: Request, exc: AuthError):
-        return JSONResponse(status_code=401, content={"detail": exc.message})
+        return JSONResponse(
+            status_code=exc.status_code, content={"detail": exc.message}
+        )
 
     @app.exception_handler(conversation_service.ConversationNotFound)
     async def not_found_handler(request: Request, exc: Exception):

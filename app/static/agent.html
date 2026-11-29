@@ -72,7 +72,8 @@
   .composer { border-top:1px solid var(--line); padding:10px 12px; display:flex; gap:8px; align-items:flex-end; }
   .composer textarea { flex:1; height:44px; max-height:110px; resize:none; }
   .empty { color:var(--muted); font-size:13px; text-align:center; padding:36px 10px; }
-  .knowledge-view, .orders-view { height:100%; overflow:auto; }
+  .knowledge-view, .orders-view, .vector-view, .comp-view { height:100%; overflow:auto; }
+  .trace-pre { background:#0f172a; color:#dbeafe; border-radius:10px; padding:14px; font-size:12px; line-height:1.55; overflow:auto; max-height:520px; white-space:pre-wrap; }
   .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:14px; }
   .card h3 { margin:0 0 12px; font-size:15px; }
   .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
@@ -116,6 +117,8 @@
   <nav class="tabs">
     <button data-tab="conv" class="active" id="tabConv">会话</button>
     <button data-tab="knowledge" id="tabKnowledge">知识库</button>
+    <button data-tab="vector" id="tabVector">向量知识库</button>
+    <button data-tab="comp" id="tabComp">补偿审核</button>
     <button data-tab="orders" id="tabOrders">订单查询</button>
   </nav>
 
@@ -196,6 +199,59 @@
           <button class="btn ghost" id="kbResetBtn">清空/取消编辑</button>
         </div>
         <div class="error" id="kbError"></div>
+      </div>
+    </section>
+
+    <section class="vector-view" id="vectorView" hidden>
+      <div class="card">
+        <h3>向量知识库索引</h3>
+        <div class="toolbar">
+          <span class="tag" id="vecEnabled">—</span>
+          <span class="muted">知识条目：<b id="vecKnowledge">-</b></span>
+          <span class="muted">向量分块：<b id="vecChunks">-</b></span>
+          <span class="muted">未索引：<b id="vecStale">-</b></span>
+          <span class="muted">模型：<b id="vecModel">-</b></span>
+          <div class="spacer"></div>
+          <button class="btn" id="vecReindexBtn">全量重建索引</button>
+        </div>
+        <div class="toolbar">
+          <input id="vecQuery" placeholder="输入一句话测试向量召回，如：退款多久到账" style="min-width:320px;flex:1">
+          <button class="btn ghost" id="vecSearchBtn">向量检索</button>
+        </div>
+        <table>
+          <thead><tr><th style="width:70px">ID</th><th>知识</th><th style="width:100px">相似度</th><th>命中分块</th></tr></thead>
+          <tbody id="vecBody"><tr><td colspan="4" class="muted">输入内容测试向量召回</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="comp-view" id="compView" hidden>
+      <div class="card">
+        <div class="toolbar">
+          <h3 style="margin:0">补偿性退款协助申请</h3>
+          <div class="spacer"></div>
+          <select id="compStatus">
+            <option value="pending_agent_review">待客服审核</option>
+            <option value="">全部</option>
+            <option value="approved">已通过</option>
+            <option value="rejected">已驳回</option>
+          </select>
+          <input id="compKeyword" placeholder="订单号 / 会员 / 问题摘要">
+          <button class="btn ghost" id="compSearchBtn">查询</button>
+        </div>
+        <p class="muted">AI 只能创建草稿，任何金额与退款方式都必须由客服在此确认；自动流程不会直接退款。</p>
+        <table>
+          <thead><tr><th>会话/订单</th><th>问题</th><th>AI 建议</th><th>置信度</th><th>状态</th><th style="width:210px">操作</th></tr></thead>
+          <tbody id="compBody"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="card" id="traceCard" hidden>
+        <div class="toolbar">
+          <h3 style="margin:0" id="traceTitle">AI 决策轨迹</h3>
+          <div class="spacer"></div>
+          <button class="btn ghost" id="traceCloseBtn">收起</button>
+        </div>
+        <pre class="trace-pre" id="tracePre"></pre>
       </div>
     </section>
 
@@ -476,15 +532,118 @@ async function searchOrders() {
   } catch (err) { $('orderBody').innerHTML = '<tr><td colspan="6" class="muted">' + esc(err.message) + '</td></tr>'; }
 }
 
+// ---------------- 向量知识库 ----------------
+async function loadVectorStats() {
+  try {
+    const s = await api('/api/agent/vector/stats');
+    $('vecEnabled').textContent = s.enabled ? '向量检索已启用' : '向量检索未启用';
+    $('vecKnowledge').textContent = s.knowledge_total;
+    $('vecChunks').textContent = s.vector_total;
+    $('vecStale').textContent = s.stale_knowledge;
+    $('vecModel').textContent = s.model + ' / ' + s.dim + 'd';
+  } catch (err) { $('vecBody').innerHTML = '<tr><td colspan="4" class="muted">' + esc(err.message) + '</td></tr>'; }
+}
+
+async function vectorSearch() {
+  const q = $('vecQuery').value.trim();
+  if (!q) return;
+  try {
+    const data = await api('/api/agent/vector/search?q=' + encodeURIComponent(q) + '&limit=8');
+    if (!data.items.length) { $('vecBody').innerHTML = '<tr><td colspan="4" class="muted">没有达到阈值的召回结果</td></tr>'; return; }
+    $('vecBody').innerHTML = data.items.map(h => `<tr>
+      <td>${h.knowledge_id}</td>
+      <td><div style="font-weight:600">${esc(h.title)}</div><div class="muted">${esc(h.answer).slice(0, 160)}</div></td>
+      <td>${(h.score * 100).toFixed(1)}%</td>
+      <td class="muted">${esc(h.chunk)}</td></tr>`).join('');
+  } catch (err) { $('vecBody').innerHTML = '<tr><td colspan="4" class="muted">' + esc(err.message) + '</td></tr>'; }
+}
+
+async function reindexVector() {
+  try {
+    const r = await api('/api/agent/vector/reindex', { method: 'POST' });
+    alert('已重建 ' + r.indexed_chunks + ' 个向量分块');
+    loadVectorStats();
+  } catch (err) { alert(err.message); }
+}
+
+// ---------------- 补偿审核与 AI 轨迹 ----------------
+const COMP_STATUS = { pending_agent_review: '待审核', approved: '已通过', rejected: '已驳回' };
+const COMP_TYPE = { partial_refund: '部分退款', full_refund_return: '全额退货退款', replacement: '补发/换货', none: '不补偿' };
+
+async function loadCompensations() {
+  const params = new URLSearchParams({ page_size: '50' });
+  const st = $('compStatus').value; if (st) params.set('status', st);
+  const kw = $('compKeyword').value.trim(); if (kw) params.set('keyword', kw);
+  try {
+    const data = await api('/api/agent/compensation?' + params.toString());
+    if (!data.items.length) { $('compBody').innerHTML = '<tr><td colspan="6" class="muted">暂无补偿申请</td></tr>'; return; }
+    $('compBody').innerHTML = data.items.map(c => `<tr>
+      <td><div>会话 #${c.conversation_id}</div><div class="muted">${esc(c.order_sn || '无订单')}</div></td>
+      <td><div style="font-weight:600">${esc(c.issue_type)}</div><div class="muted">${esc(c.issue_summary).slice(0, 90)}</div></td>
+      <td><div>${esc(COMP_TYPE[c.proposed_type] || c.proposed_type)}</div><div class="muted">¥${c.proposed_amount} · ${esc(c.reason).slice(0, 70)}</div></td>
+      <td>${(c.confidence * 100).toFixed(0)}%</td>
+      <td>${esc(COMP_STATUS[c.status] || c.status)}${c.status !== 'pending_agent_review' ? '<div class="muted">' + esc(c.reviewed_by_name || '') + '</div>' : ''}</td>
+      <td><div class="row-actions">
+        <button class="btn ghost" data-trace="${esc(c.trace_id || '')}">轨迹</button>
+        ${c.status === 'pending_agent_review' ? `<button class="btn" data-review="${c.id}" data-type="${c.proposed_type}" data-amount="${c.proposed_amount}">审核</button>` : ''}
+      </div></td></tr>`).join('');
+    $('compBody').querySelectorAll('[data-review]').forEach(b => b.onclick = () => reviewCompensation(Number(b.dataset.review), b.dataset.type, Number(b.dataset.amount)));
+    $('compBody').querySelectorAll('[data-trace]').forEach(b => b.onclick = () => showTrace(b.dataset.trace));
+  } catch (err) { $('compBody').innerHTML = '<tr><td colspan="6" class="muted">' + esc(err.message) + '</td></tr>'; }
+}
+
+async function reviewCompensation(id, proposedType, proposedAmount) {
+  const status = prompt('审核结果：输入 approved 通过，或 rejected 驳回', 'approved');
+  if (!status || !['approved', 'rejected'].includes(status)) return;
+  let finalType = 'none', finalAmount = 0, note = '';
+  if (status === 'approved') {
+    finalType = prompt('最终补偿方式：partial_refund / full_refund_return / replacement / none', proposedType) || proposedType;
+    finalAmount = Number(prompt('最终补偿金额（元）', String(proposedAmount)) || 0);
+    note = prompt('审核备注（可空）', '客服已核对订单与用户反馈') || '';
+  } else {
+    note = prompt('驳回原因', '证据不足') || '';
+  }
+  try {
+    await api('/api/agent/compensation/' + id + '/review', {
+      method: 'POST',
+      body: JSON.stringify({ status, final_type: finalType, final_amount: finalAmount, review_note: note })
+    });
+    loadCompensations();
+  } catch (err) { alert(err.message); }
+}
+
+async function showTrace(traceId) {
+  if (!traceId) return;
+  try {
+    const run = await api('/api/agent/ai-runs/trace/' + encodeURIComponent(traceId));
+    $('traceCard').hidden = false;
+    $('traceTitle').textContent = 'AI 决策轨迹 #' + run.id + ' · ' + (run.intent || '');
+    $('tracePre').textContent = JSON.stringify({
+      user_feedback: run.user_feedback,
+      normalized: run.normalized,
+      guardrail_flags: run.guardrail_flags,
+      trace: run.trace,
+      token_usage: run.token_usage,
+      model: run.model
+    }, null, 2);
+    $('traceCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (err) { alert(err.message); }
+}
+
 function switchTab(tab) {
   state.currentTab = tab;
-  ['conv','knowledge','orders'].forEach(t => {
-    $('tab' + t[0].toUpperCase() + t.slice(1)).classList.toggle('active', t === tab);
+  ['conv','knowledge','vector','comp','orders'].forEach(t => {
+    const el = $('tab' + t[0].toUpperCase() + t.slice(1));
+    if (el) el.classList.toggle('active', t === tab);
   });
   $('convView').hidden = tab !== 'conv';
   $('knowledgeView').hidden = tab !== 'knowledge';
+  $('vectorView').hidden = tab !== 'vector';
+  $('compView').hidden = tab !== 'comp';
   $('ordersView').hidden = tab !== 'orders';
   if (tab === 'knowledge') loadKnowledge();
+  if (tab === 'vector') loadVectorStats();
+  if (tab === 'comp') loadCompensations();
 }
 
 // ---------------- 绑定 ----------------
@@ -524,6 +683,8 @@ $('aiReplyBtn').onclick = async () => {
 };
 $('tabConv').onclick = () => switchTab('conv');
 $('tabKnowledge').onclick = () => switchTab('knowledge');
+$('tabVector').onclick = () => switchTab('vector');
+$('tabComp').onclick = () => switchTab('comp');
 $('tabOrders').onclick = () => switchTab('orders');
 $('kbSearchBtn').onclick = loadKnowledge;
 $('kbKeyword').addEventListener('keydown', e => { if (e.key === 'Enter') loadKnowledge(); });
@@ -537,6 +698,13 @@ $('kbSeedBtn').onclick = async () => {
 };
 $('orderSearchBtn').onclick = searchOrders;
 $('orderKeyword').addEventListener('keydown', e => { if (e.key === 'Enter') searchOrders(); });
+$('vecSearchBtn').onclick = vectorSearch;
+$('vecQuery').addEventListener('keydown', e => { if (e.key === 'Enter') vectorSearch(); });
+$('vecReindexBtn').onclick = reindexVector;
+$('compSearchBtn').onclick = loadCompensations;
+$('compStatus').onchange = loadCompensations;
+$('compKeyword').addEventListener('keydown', e => { if (e.key === 'Enter') loadCompensations(); });
+$('traceCloseBtn').onclick = () => { $('traceCard').hidden = true; };
 window.addEventListener('beforeunload', () => { if (state.ws) state.ws.close(); });
 
 if (state.token) { $('tokenInput').value = state.token; boot(); }
