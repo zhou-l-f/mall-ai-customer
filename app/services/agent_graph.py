@@ -1275,33 +1275,44 @@ class CustomerServiceWorkflow:
             snapshot = await self.graph.aget_state(config)
             pending = bool(snapshot.next)
 
-        if pending:
-            context = {**context, "resumed": True}
-            raw = await self.graph.ainvoke(
-                Command(
-                    resume={
-                        "question": question,
-                        "message_id": message_id,
-                        "history": history,
-                    }
-                ),
-                config,
-                context=context,
-            )
-        else:
-            state: AgentState = {
-                "trace_id": trace_id,
-                "conversation_id": conversation.id,
-                "member_id": conversation.member_id,
-                "member_username": conversation.member_username,
-                "message_id": message_id,
-                "question": question,
-                "history": history,
-                "steps": [],
-                "token_usage": {},
-                "model": self.settings.deepseek_model,
-            }
-            raw = await self.graph.ainvoke(state, config, context=context)
+        try:
+            if pending:
+                context = {**context, "resumed": True}
+                raw = await self.graph.ainvoke(
+                    Command(
+                        resume={
+                            "question": question,
+                            "message_id": message_id,
+                            "history": history,
+                        }
+                    ),
+                    config,
+                    context=context,
+                )
+            else:
+                state: AgentState = {
+                    "trace_id": trace_id,
+                    "conversation_id": conversation.id,
+                    "member_id": conversation.member_id,
+                    "member_username": conversation.member_username,
+                    "message_id": message_id,
+                    "question": question,
+                    "history": history,
+                    "steps": [],
+                    "token_usage": {},
+                    "model": self.settings.deepseek_model,
+                }
+                raw = await self.graph.ainvoke(state, config, context=context)
+        except Exception:
+            # 图执行异常时清理半完成的 checkpoint，避免下一轮被误判为“待恢复”状态
+            if self.checkpointer is not None:
+                try:
+                    await self.checkpointer.adelete_thread(thread_id)
+                except Exception:  # noqa: BLE001 - 清理失败不能覆盖原始异常
+                    logger.warning(
+                        "异常后清理 LangGraph checkpoint 失败 thread=%s", thread_id
+                    )
+            raise
 
         result: dict[str, Any] = dict(raw)
         result["trace_id"] = trace_id
