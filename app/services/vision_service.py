@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
 from typing import Any
@@ -100,12 +101,40 @@ async def _load_image(settings: Settings, url: str) -> tuple[bytes, str] | None:
     return data, content_type
 
 
+async def _post_with_retry(
+    client: httpx.AsyncClient,
+    url: str,
+    payload: dict[str, Any],
+    headers: dict[str, str],
+    settings: Settings,
+) -> httpx.Response:
+    """429/5xx 时指数退避重试，对用户表现为等待而非失败。"""
+    attempts = max(1, settings.vision_max_attempts)
+    delay = max(0.0, settings.vision_retry_base_seconds)
+    response: httpx.Response | None = None
+    for attempt in range(attempts):
+        response = await client.post(url, json=payload, headers=headers)
+        if response.status_code != 429 and response.status_code < 500:
+            return response
+        if attempt < attempts - 1:
+            wait = delay * (2**attempt)
+            logger.warning(
+                "GLM 视觉模型限流 status=%s，%.2f 秒后第 %s 次重试",
+                response.status_code,
+                wait,
+                attempt + 1,
+            )
+            await asyncio.sleep(wait)
+    return response  # type: ignore[return-value]
+
+
 async def analyze_images(
     settings: Settings,
     urls: list[str],
     *,
     issue_type: str,
     question: str,
+    limiter: asyncio.Semaphore | None = None,
 ) -> dict[str, Any]:
     """识别一张或多张图片，失败时返回 ok=False，不抛异常。"""
     if not settings.vision_available:
@@ -158,13 +187,22 @@ async def analyze_images(
     }
     url = settings.glm_base_url.rstrip("/") + "/chat/completions"
 
-    try:
+    async def _request():
         async with httpx.AsyncClient(timeout=settings.glm_timeout_seconds) as client:
-            response = await client.post(url, json=payload, headers=headers)
+            response = await _post_with_retry(client, url, payload, headers, settings)
             # 部分视觉模型不支持 response_format，去掉后重试一次
             if response.status_code in (400, 422):
                 payload.pop("response_format", None)
-                response = await client.post(url, json=payload, headers=headers)
+                response = await _post_with_retry(client, url, payload, headers, settings)
+            return response
+
+    try:
+        if limiter is not None:
+            # 全局并发上限：超出后排队等待，对用户表现为回复稍慢但不会失败
+            async with limiter:
+                response = await _request()
+        else:
+            response = await _request()
     except Exception as exc:  # noqa: BLE001 - 视觉模型失败时降级为规则判断
         logger.warning("GLM 视觉模型调用失败: %s", exc)
         return _empty_result(f"{type(exc).__name__}: {exc}")

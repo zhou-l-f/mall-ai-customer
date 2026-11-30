@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
@@ -159,6 +160,10 @@ class CustomerServiceWorkflow:
         self.ai = ai_service
         self.mcp = mcp_client
         self.checkpointer = checkpointer
+        # 视觉模型并发上限：免费模型限流较低，超出时在节点内排队等待
+        self.vision_limiter = asyncio.Semaphore(
+            max(1, settings.vision_max_concurrency)
+        )
         self.graph = self._build_graph()
 
     @staticmethod
@@ -426,6 +431,7 @@ class CustomerServiceWorkflow:
                 urls,
                 issue_type=issue_type,
                 question=question,
+                limiter=self.vision_limiter,
             )
             tool_calls.append(
                 {

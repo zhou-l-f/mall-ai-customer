@@ -81,6 +81,11 @@ class Settings(BaseSettings):
     glm_timeout_seconds: int = 45
     # 单次识别最多送入几张图，避免一次请求过大；默认只判断本轮最新一张
     vision_max_images: int = 1
+    # 视觉模型并发上限（智谱免费模型限制较低，超出时排队等待）
+    vision_max_concurrency: int = 3
+    # 429/5xx 时的隐式重试次数与退避基数（秒）
+    vision_max_attempts: int = 3
+    vision_retry_base_seconds: float = 1.0
     # 图片下载大小上限（MB）
     vision_max_image_mb: int = 8
     # 哪些问题类型必须提供图片证据（收到货后对商品不满意类）

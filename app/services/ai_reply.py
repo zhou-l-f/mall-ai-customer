@@ -10,6 +10,7 @@ from app.models import AiRun, Conversation, Message
 from app.schemas import AiReplyResult, ConversationOut, MessageOut
 from app.services import conversation_service
 from app.services.agent_graph import CustomerServiceWorkflow
+from app.services.concurrency import conversation_locks
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,16 @@ async def _last_message(session: AsyncSession, conversation_id: int) -> Message 
 
 
 async def run_ai_reply(app, conversation_id: int, trigger_message_id: int | None = None):
+    """同一会话的 AI 任务串行执行。
+
+    用户连续发消息时，后到的任务排队等待，避免同一 thread 并发写 checkpoint、
+    也避免后发的消息被先发的回复覆盖。
+    """
+    async with conversation_locks.hold(str(conversation_id)):
+        return await _run_ai_reply(app, conversation_id, trigger_message_id)
+
+
+async def _run_ai_reply(app, conversation_id: int, trigger_message_id: int | None = None):
     """为会话生成一条 AI 回复。
 
     幂等保护：仅当最后一条消息来自会员，且就是触发消息时才回复，
