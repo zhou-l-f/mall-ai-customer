@@ -6,6 +6,7 @@ cs_* 三张表由本服务维护；ums_* / oms_* 只做只读映射，复用 mal
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     JSON,
@@ -176,7 +177,9 @@ class CompensationRequest(Base):
     evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
     confidence: Mapped[float] = mapped_column(Float, default=0)
     proposed_type: Mapped[str] = mapped_column(String(32), default="none")
-    proposed_amount: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    proposed_amount: Mapped[Decimal | None] = mapped_column(
+        Numeric(10, 2), nullable=True
+    )
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     risk_flags: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
@@ -187,7 +190,9 @@ class CompensationRequest(Base):
     reviewed_by_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
     review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     final_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    final_amount: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    final_amount: Mapped[Decimal | None] = mapped_column(
+        Numeric(10, 2), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 

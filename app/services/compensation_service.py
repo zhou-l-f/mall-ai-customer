@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 import re
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sqlalchemy import func, select
@@ -62,12 +62,21 @@ def mask_pii(text: str | None) -> str:
     return text
 
 
-def _money(value: Any) -> float | None:
+CENT = Decimal("0.01")
+
+
+def _to_decimal(value: Any) -> Decimal | None:
+    """金额统一转换为两位小数的 Decimal，避免浮点误差。"""
     if value is None:
         return None
     if isinstance(value, Decimal):
-        return float(value)
-    return float(value)
+        return value.quantize(CENT, rounding=ROUND_HALF_UP)
+    return Decimal(str(value)).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def _money(value: Any) -> float | None:
+    amount = _to_decimal(value)
+    return float(amount) if amount is not None else None
 
 
 def policy_text(issue_type: str) -> str:
@@ -152,19 +161,18 @@ async def create_request(
         order = await order_service.find_member_order(session, member_id, order_sn)
         if order is None:
             raise ValueError("订单不存在或不属于当前会员")
-    pay_amount = _money(order.pay_amount) if order else None
+    pay_amount = _to_decimal(order.pay_amount) if order else None
     flags = list(dict.fromkeys(risk_flags or []))
 
-    amount = float(proposed_amount or 0)
+    amount = _to_decimal(proposed_amount) or Decimal("0.00")
+    max_amount = _to_decimal(settings.compensation_max_amount) or Decimal("0.00")
     if proposed_type == "partial_refund":
         if amount <= 0:
             raise ValueError("部分补偿金额必须大于 0")
-        if pay_amount is not None and amount > pay_amount + 0.001:
+        if pay_amount is not None and amount > pay_amount:
             raise ValueError("补偿金额不能超过订单实付金额")
-        if amount > float(settings.compensation_max_amount) + 0.001:
-            raise ValueError(
-                f"部分补偿金额超过上限 ¥{settings.compensation_max_amount:.2f}"
-            )
+        if amount > max_amount:
+            raise ValueError(f"部分补偿金额超过上限 ¥{max_amount:.2f}")
     elif proposed_type == "full_refund_return":
         if order is None:
             raise ValueError("全额退货退款必须关联订单")
@@ -175,7 +183,7 @@ async def create_request(
         amount = pay_amount
         flags.append("full_refund_requires_manual_review")
     elif proposed_type in ("replacement", "none"):
-        amount = 0
+        amount = Decimal("0.00")
 
     if confidence < float(settings.compensation_min_confidence):
         flags.append("low_confidence")
@@ -258,19 +266,18 @@ async def review_request(
     final_type = payload.final_type or entry.proposed_type
     if final_type not in PROPOSED_TYPES:
         raise ValueError("不支持的最终处理类型")
-    final_amount = payload.final_amount
+    final_amount = _to_decimal(payload.final_amount)
     if final_amount is None:
-        final_amount = _money(entry.proposed_amount) or 0
+        final_amount = _to_decimal(entry.proposed_amount) or Decimal("0.00")
+    max_amount = _to_decimal(settings.compensation_max_amount) or Decimal("0.00")
 
     if final_type == "partial_refund":
         if final_amount <= 0:
             raise ValueError("部分补偿金额必须大于 0")
-        if final_amount > float(settings.compensation_max_amount) + 0.001:
-            raise ValueError(
-                f"部分补偿金额超过上限 ¥{settings.compensation_max_amount:.2f}"
-            )
+        if final_amount > max_amount:
+            raise ValueError(f"部分补偿金额超过上限 ¥{max_amount:.2f}")
     elif final_type in ("replacement", "none"):
-        final_amount = 0
+        final_amount = Decimal("0.00")
 
     entry.status = payload.status
     entry.final_type = final_type

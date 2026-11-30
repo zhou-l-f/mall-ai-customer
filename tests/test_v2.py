@@ -134,6 +134,19 @@ async def test_mcp_tools_and_compensation_draft(app, client, member_headers):
         )
 
 
+def test_money_uses_decimal_rounding():
+    """金额计算使用 Decimal，避免浮点误差并统一两位小数。"""
+    from decimal import Decimal
+
+    from app.services.agent_graph import _as_money
+    from app.services.compensation_service import _to_decimal
+
+    assert _as_money(0.1) + _as_money(0.2) == Decimal("0.30")
+    assert _to_decimal(20.005) == Decimal("20.01")
+    assert _to_decimal("19.999") == Decimal("20.00")
+    assert _to_decimal(None) is None
+
+
 async def test_mcp_requires_token(app):
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:

@@ -23,6 +23,7 @@ import logging
 import re
 import time
 import uuid
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -46,6 +47,17 @@ from app.services.mcp_client import McpClient, McpError
 logger = logging.getLogger(__name__)
 
 GREETING_RE = re.compile(r"^(你好|您好|hi|hello|嗨|在吗|在不在|谢谢|感谢)[!！。.\s]*$", re.I)
+
+_CENT = Decimal("0.01")
+
+
+def _as_money(value: Any) -> Decimal:
+    """金额统一转换为两位小数 Decimal，避免浮点误差。"""
+    if value is None:
+        return Decimal("0.00")
+    if isinstance(value, Decimal):
+        return value.quantize(_CENT, rounding=ROUND_HALF_UP)
+    return Decimal(str(value)).quantize(_CENT, rounding=ROUND_HALF_UP)
 
 EVIDENCE_REQUIRED_REPLY = (
     "为了核实商品问题并推进售后处理，请先上传一张清晰的商品实物照片："
@@ -794,6 +806,7 @@ class CustomerServiceWorkflow:
 
         if compensation:
             amount = compensation.get("proposed_amount")
+            amount_text = f"{float(amount):.2f}" if amount is not None else "0.00"
             type_label = {
                 "partial_refund": "部分补偿",
                 "full_refund_return": "全额退货退款",
@@ -803,7 +816,7 @@ class CustomerServiceWorkflow:
             reply = (
                 f"已经收到你的反馈，并核对了订单 {compensation.get('order_sn') or ''}。"
                 f"根据商品问题，我先帮你生成了一份{type_label}协助申请"
-                f"（编号 {compensation.get('id')}，建议金额 ¥{amount if amount is not None else 0}）。"
+                f"（编号 {compensation.get('id')}，建议金额 ¥{amount_text}）。"
                 "最终方案需要客服人工审核确认，审核后会尽快联系你。"
             )
             return {
@@ -1065,7 +1078,8 @@ class CustomerServiceWorkflow:
     def _rule_decide(self, state: AgentState) -> dict[str, Any]:
         normalized = state.get("normalized") or {}
         issue_type = normalized.get("issue_type", "other")
-        pay_amount = float(state.get("order_pay_amount") or 0)
+        pay_amount = _as_money(state.get("order_pay_amount"))
+        max_amount = _as_money(self.settings.compensation_max_amount)
         status = state.get("order_status")
         question = state.get("question") or ""
         if status in (0, 4, 5):
@@ -1073,18 +1087,22 @@ class CustomerServiceWorkflow:
                 "issue_confirmed": False,
                 "confidence": 0.9,
                 "proposed_type": "none",
-                "proposed_amount": 0,
+                "proposed_amount": 0.0,
                 "reason": "订单状态不支持售后补偿（未付款/已关闭/无效）",
                 "risk_flags": ["order_status_invalid"],
                 "evidence": "",
             }
         if issue_type in ("wrong_item", "missing_part"):
             proposed_type = "replacement"
-            amount = 0
+            amount = Decimal("0.00")
             confidence = 0.72
         elif issue_type in ("quality", "damage"):
             proposed_type = "partial_refund"
-            amount = min(max(pay_amount * 0.2, 10), float(self.settings.compensation_max_amount), pay_amount)
+            amount = min(
+                max(pay_amount * Decimal("0.2"), Decimal("10.00")),
+                max_amount,
+                pay_amount,
+            )
             confidence = 0.75
         elif issue_type == "refund" or "退货" in question or "退款" in question:
             if status in (1, 2, 3):
@@ -1093,20 +1111,20 @@ class CustomerServiceWorkflow:
                 confidence = 0.7
             else:
                 proposed_type = "none"
-                amount = 0
+                amount = Decimal("0.00")
                 confidence = 0.5
         else:
             proposed_type = "none"
-            amount = 0
+            amount = Decimal("0.00")
             confidence = 0.4
         return {
             "issue_confirmed": issue_type != "other",
             "confidence": confidence,
             "proposed_type": proposed_type,
-            "proposed_amount": round(amount, 2),
+            "proposed_amount": float(amount),
             "reason": (
                 f"用户反馈为{normalized.get('summary', '')[:80]}，"
-                f"订单实付 ¥{pay_amount:.2f}，按售后政策建议 {proposed_type}。"
+                f"订单实付 ¥{float(pay_amount):.2f}，按售后政策建议 {proposed_type}。"
             ),
             "risk_flags": [] if confidence >= 0.65 else ["low_confidence"],
             "evidence": normalized.get("evidence") or "",
@@ -1125,27 +1143,29 @@ class CustomerServiceWorkflow:
             confidence = 0.0
         confidence = round(max(0.0, min(confidence, 1.0)), 3)
         try:
-            amount = float(decision.get("proposed_amount") or 0)
+            amount = _as_money(decision.get("proposed_amount") or 0)
         except (TypeError, ValueError):
-            amount = 0.0
-        pay_amount = float(state.get("order_pay_amount") or 0)
+            amount = Decimal("0.00")
+        pay_amount = _as_money(state.get("order_pay_amount"))
+        max_amount = _as_money(self.settings.compensation_max_amount)
         status = state.get("order_status")
         flags = [str(item)[:80] for item in (decision.get("risk_flags") or [])][:20]
 
         if proposed_type == "partial_refund":
-            amount = min(amount, pay_amount, float(self.settings.compensation_max_amount))
-            amount = round(max(amount, 0), 2)
+            amount = min(amount, pay_amount, max_amount)
             if amount <= 0:
+                amount = Decimal("0.00")
                 proposed_type = "none"
                 flags.append("invalid_amount")
         elif proposed_type == "full_refund_return":
             if status not in (1, 2, 3):
                 proposed_type = "none"
+                amount = Decimal("0.00")
                 flags.append("order_status_invalid")
             else:
                 amount = pay_amount
         else:
-            amount = 0
+            amount = Decimal("0.00")
 
         issue_confirmed = bool(decision.get("issue_confirmed"))
         if confidence < self.settings.compensation_min_confidence:
@@ -1167,7 +1187,7 @@ class CustomerServiceWorkflow:
             "issue_confirmed": issue_confirmed,
             "confidence": confidence,
             "proposed_type": proposed_type,
-            "proposed_amount": amount,
+            "proposed_amount": float(amount),
             "reason": str(decision.get("reason") or "")[:1000],
             "risk_flags": list(dict.fromkeys(flags)),
             "evidence": str(decision.get("evidence") or "")[:1000],
