@@ -101,7 +101,10 @@ async def add_message(
     )
     session.add(message)
 
-    conversation.last_message = content[:500]
+    preview = content or ""
+    if content_type == "image" and not preview.startswith("[图片]"):
+        preview = f"[图片] {preview}".strip()
+    conversation.last_message = preview[:500]
     conversation.last_message_at = message.created_at
     conversation.updated_at = message.created_at
     if sender_type == "member":

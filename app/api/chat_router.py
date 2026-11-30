@@ -2,7 +2,16 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import Principal, get_member
@@ -14,8 +23,9 @@ from app.schemas import (
     MessageCreate,
     MessageOut,
     OrderOut,
+    UploadOut,
 )
-from app.services import conversation_service, order_service
+from app.services import conversation_service, order_service, storage_service
 from app.services.ai_reply import run_ai_reply
 from app.ws_manager import manager
 
@@ -111,11 +121,21 @@ async def send_message(
     principal: Principal = Depends(get_member),
     session: AsyncSession = Depends(get_session),
 ):
+    settings = request.app.state.settings
     conv = await conversation_service.get_member_conversation(
         session, conversation_id, principal.id
     )
     if conv.status != "open":
         raise HTTPException(status_code=400, detail="会话已结束，请重新发起咨询")
+
+    extra = dict(payload.extra or {})
+    content = payload.content
+    if payload.content_type == "image":
+        url = str(extra.get("url") or "").strip()
+        if not storage_service.is_managed_url(settings, url):
+            raise HTTPException(status_code=400, detail="图片地址无效，请重新上传")
+        extra["url"] = url
+        content = content or "[图片]"
 
     message = await conversation_service.add_message(
         session,
@@ -123,7 +143,9 @@ async def send_message(
         sender_type="member",
         sender_id=principal.id,
         sender_name=principal.display_name,
-        content=payload.content,
+        content=content,
+        content_type=payload.content_type,
+        extra=extra or None,
     )
     await session.commit()
     await manager.publish_message(
@@ -135,6 +157,41 @@ async def send_message(
     if conv.ai_enabled:
         background.add_task(run_ai_reply, request.app, conv.id, message.id)
     return MessageOut.model_validate(message)
+
+
+@router.post("/uploads", response_model=UploadOut, summary="上传聊天图片")
+async def upload_chat_image(
+    request: Request,
+    file: UploadFile = File(...),
+    principal: Principal = Depends(get_member),
+):
+    settings = request.app.state.settings
+    content_type = (file.content_type or "").split(";")[0].strip().lower()
+    if content_type == "image/jpg":
+        content_type = "image/jpeg"
+    if content_type not in settings.allowed_image_type_set:
+        raise HTTPException(
+            status_code=400,
+            detail="仅支持 JPG/PNG/WEBP/GIF 图片",
+        )
+
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="图片内容为空")
+    max_bytes = settings.image_upload_max_mb * 1024 * 1024
+    if len(data) > max_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"图片不能超过 {settings.image_upload_max_mb}MB",
+        )
+
+    saved = await storage_service.save_image(
+        settings,
+        data,
+        content_type,
+        public_base_url=str(request.base_url),
+    )
+    return UploadOut(**saved)
 
 
 @router.post("/conversations/{conversation_id}/read", summary="标记已读")

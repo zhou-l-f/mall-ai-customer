@@ -73,6 +73,34 @@ class Settings(BaseSettings):
     knowledge_score_threshold: float = 3.0
     seed_knowledge: bool = True
 
+    # ---- 智谱 GLM 视觉模型（图片证据初判）----
+    vision_enabled: bool = True
+    glm_api_key: str = ""
+    glm_base_url: str = "https://open.bigmodel.cn/api/paas/v4"
+    glm_model: str = "glm-4v-flash"
+    glm_timeout_seconds: int = 45
+    # 单次识别最多送入几张图，避免一次请求过大；默认只判断本轮最新一张
+    vision_max_images: int = 1
+    # 图片下载大小上限（MB）
+    vision_max_image_mb: int = 8
+    # 哪些问题类型必须提供图片证据（收到货后对商品不满意类）
+    evidence_required_types: str = "quality,damage,wrong_item,missing_part"
+
+    # ---- 图片上传（阿里云 OSS）----
+    image_upload_max_mb: int = 5
+    image_allowed_types: str = "image/jpeg,image/png,image/webp,image/gif"
+    oss_endpoint: str = ""
+    oss_bucket: str = ""
+    oss_dir_prefix: str = "chat/"
+    # OSS 未配置时回退到本服务静态目录
+    oss_public_base_url: str = ""
+    aliyun_key_id: str = ""
+    aliyun_key_secret: str = ""
+    upload_local_dir: str = "data/uploads"
+
+    # ---- LangGraph 中断持久化 ----
+    checkpoint_path: str = "data/langgraph_checkpoints.sqlite3"
+
     # ---- 客服管理员 RBAC ----
     # 拥有这些角色的后台管理员可以进入客服工作台。
     cs_agent_roles: str = "客服管理员,超级管理员"
@@ -123,6 +151,44 @@ class Settings(BaseSettings):
     @property
     def cs_agent_role_list(self) -> list[str]:
         return [item.strip() for item in self.cs_agent_roles.split(",") if item.strip()]
+
+    @property
+    def evidence_required_type_set(self) -> set[str]:
+        return {
+            item.strip()
+            for item in self.evidence_required_types.split(",")
+            if item.strip()
+        }
+
+    @property
+    def allowed_image_type_set(self) -> set[str]:
+        return {
+            item.strip().lower()
+            for item in self.image_allowed_types.split(",")
+            if item.strip()
+        }
+
+    @property
+    def oss_enabled(self) -> bool:
+        return bool(
+            self.oss_endpoint
+            and self.oss_bucket
+            and self.aliyun_key_id
+            and self.aliyun_key_secret
+        )
+
+    @property
+    def oss_base_url(self) -> str:
+        if self.oss_public_base_url:
+            return self.oss_public_base_url.rstrip("/")
+        if not self.oss_enabled:
+            return ""
+        endpoint = self.oss_endpoint.replace("https://", "").replace("http://", "")
+        return f"https://{self.oss_bucket}.{endpoint}"
+
+    @property
+    def vision_available(self) -> bool:
+        return bool(self.vision_enabled and self.glm_api_key)
 
 
 @lru_cache(maxsize=1)

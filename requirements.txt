@@ -18,8 +18,12 @@ python-dotenv>=1.0
 
 # LangGraph + DeepSeek（OpenAI 兼容）
 langgraph>=0.2.60
+langgraph-checkpoint-sqlite>=2.0
 langchain-openai
 bcrypt>=4.0,<6
+
+# 图片上传（multipart 表单）
+python-multipart>=0.0.9
 
 # 测试
 pytest>=8

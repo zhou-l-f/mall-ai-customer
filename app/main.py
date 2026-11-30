@@ -79,19 +79,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ai_service = AIService(settings)
         app.state.ai_service = ai_service
         app.state.mcp_client = McpClient(settings, app)
+
+        # LangGraph 中断/恢复需要持久化 checkpoint：客服场景下按会话线程保存，
+        # 用户被要求补充图片证据后，下一次发言可以从断点继续。
+        from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+        checkpoint_file = Path(settings.checkpoint_path)
+        if not checkpoint_file.is_absolute():
+            checkpoint_file = Path(__file__).resolve().parent.parent / checkpoint_file
+        checkpoint_file.parent.mkdir(parents=True, exist_ok=True)
+        checkpointer_cm = AsyncSqliteSaver.from_conn_string(str(checkpoint_file))
+        checkpointer = await checkpointer_cm.__aenter__()
+        app.state.checkpointer = checkpointer
+
         app.state.workflow = CustomerServiceWorkflow(
-            settings, ai_service, app.state.mcp_client
+            settings, ai_service, app.state.mcp_client, checkpointer=checkpointer
         )
         app.state.ws_manager = manager
         logger.info(
-            "mall-customer started env=%s db=%s ai=%s",
+            "mall-customer started env=%s db=%s ai=%s vision=%s",
             settings.environment,
             settings.database_url or settings.sqlalchemy_url.split("@")[-1],
             "deepseek" if ai_service.available else "fallback",
+            settings.glm_model if settings.vision_available else "fallback",
         )
         try:
             yield
         finally:
+            await checkpointer_cm.__aexit__(None, None, None)
             await engine.dispose()
 
     app = FastAPI(
@@ -179,6 +194,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+    upload_dir = Path(settings.upload_local_dir)
+    if not upload_dir.is_absolute():
+        upload_dir = Path(__file__).resolve().parent.parent / upload_dir
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    app.mount("/uploads", StaticFiles(directory=upload_dir), name="uploads")
+
+    if STATIC_DIR.exists():
 
         @app.get("/", include_in_schema=False)
         async def index():

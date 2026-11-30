@@ -106,6 +106,71 @@ async def run_ai_reply(app, conversation_id: int, trigger_message_id: int | None
                 await session.rollback()
             return None
 
+        # 图在“等待图片证据”处中断：先回复用户，等下一次发言再从断点恢复
+        if state.get("interrupted"):
+            payload = state.get("interrupt_payload") or {}
+            reply = str(payload.get("reply") or "请先上传商品实物照片，我再继续帮你核实。")
+            conv = await session.get(Conversation, conversation_id)
+            if conv is None or conv.status != "open":
+                return None
+            message = await conversation_service.add_message(
+                session,
+                conv,
+                sender_type="ai",
+                sender_id=0,
+                sender_name="智能客服",
+                content=reply,
+                extra={
+                    "trace_id": state.get("trace_id"),
+                    "intent": state.get("intent"),
+                    "action": "evidence_required",
+                    "confidence": 0.6,
+                    "handoff": False,
+                    "evidence_required": True,
+                    "issue_type": payload.get("issue_type"),
+                },
+            )
+            await session.commit()
+            if manager is not None:
+                try:
+                    await manager.publish_message(
+                        conversation_id=conv.id,
+                        member_id=conv.member_id,
+                        message=MessageOut.model_validate(message),
+                        conversation=ConversationOut.model_validate(conv),
+                    )
+                except Exception:  # noqa: BLE001
+                    logger.exception("WebSocket 推送“等待图片证据”消息失败")
+            session.add(
+                AiRun(
+                    trace_id=state.get("trace_id"),
+                    conversation_id=conversation_id,
+                    member_id=conv.member_id,
+                    message_id=message.id,
+                    intent=state.get("intent"),
+                    action="evidence_required",
+                    confidence=0.6,
+                    reply=reply,
+                    tool_calls=state.get("tool_calls") or [],
+                    model=state.get("model"),
+                    normalized=state.get("normalized"),
+                    trace=state.get("trace"),
+                    guardrail_flags=state.get("guardrail_flags") or [],
+                    latency_ms=state.get("latency_ms"),
+                    success=True,
+                )
+            )
+            await session.commit()
+            return AiReplyResult(
+                conversation_id=conversation_id,
+                message=MessageOut.model_validate(message),
+                intent=state.get("intent", "other"),
+                action="evidence_required",
+                confidence=0.6,
+                should_handoff=False,
+                latency_ms=state.get("latency_ms"),
+            )
+
         run = AiRun(
             trace_id=state.get("trace_id"),
             conversation_id=conversation_id,

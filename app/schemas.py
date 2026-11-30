@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ORMModel(BaseModel):
@@ -72,16 +72,31 @@ class ConversationCreate(BaseModel):
 
 
 class MessageCreate(BaseModel):
-    content: str = Field(min_length=1, max_length=4000)
-    content_type: Literal["text"] = "text"
+    content: str = Field(default="", max_length=4000)
+    content_type: Literal["text", "image"] = "text"
+    # 图片消息：{"url": "...", "width": 800, "height": 600}
+    extra: dict[str, Any] | None = None
 
-    @field_validator("content")
-    @classmethod
-    def _strip(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("消息内容不能为空")
-        return value
+    @model_validator(mode="after")
+    def _validate_message(self) -> "MessageCreate":
+        if self.content_type == "image":
+            url = str((self.extra or {}).get("url") or "").strip()
+            if not url:
+                raise ValueError("图片消息缺少图片地址")
+            self.content = self.content.strip()
+        else:
+            self.content = self.content.strip()
+            if not self.content:
+                raise ValueError("消息内容不能为空")
+        return self
+
+
+class UploadOut(BaseModel):
+    url: str
+    key: str | None = None
+    size: int
+    content_type: str
+    storage: str | None = None
 
 
 class AiToggle(BaseModel):
@@ -212,6 +227,11 @@ class CompensationOut(ORMModel):
     created_at: datetime
     reviewed_at: datetime | None = None
 
+    @field_validator("risk_flags", mode="before")
+    @classmethod
+    def _risk_flags_default(cls, value: Any) -> list[Any]:
+        return value or []
+
 
 class CompensationReview(BaseModel):
     status: Literal["approved", "rejected"]
@@ -258,3 +278,9 @@ class AiRunOut(ORMModel):
     success: bool = True
     error: str | None = None
     created_at: datetime
+
+    @field_validator("tool_calls", "guardrail_flags", mode="before")
+    @classmethod
+    def _list_fields_default(cls, value: Any) -> list[Any]:
+        # 历史运行记录可能为 NULL，统一返回空数组避免响应校验失败
+        return value or []
