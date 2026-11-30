@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import insert, select
+from sqlalchemy import func, insert, select
 
 from app.auth import create_token
 from app.config import Settings
@@ -28,6 +28,7 @@ ORDER_SN = "SK20261129000000000001"
 async def settings(tmp_path):
     return Settings(
         database_url=f"sqlite+aiosqlite:///{(tmp_path / 'test.db').as_posix()}",
+        checkpoint_path=(tmp_path / "checkpoints.sqlite3").as_posix(),
         auto_create_mall_tables=True,
         seed_knowledge=True,
         ai_enabled=False,
@@ -70,16 +71,29 @@ async def seeded(app):
                 create_time=now,
             )
         )
-        await session.execute(
-            insert(ums_admin_table).values(
-                id=1,
-                username="admin",
-                password="x",
-                nick_name="客服小王",
-                status=1,
-                create_time=now,
+        # 启动时 rbac 可能已创建演示客服账号，这里按 username 幂等补齐，避免主键冲突
+        admin_id = (
+            await session.execute(
+                select(ums_admin_table.c.id).where(
+                    ums_admin_table.c.username == "admin"
+                )
             )
-        )
+        ).scalar()
+        if admin_id is None:
+            current_admin_id = (
+                await session.execute(select(func.max(ums_admin_table.c.id)))
+            ).scalar()
+            admin_id = int(current_admin_id or 0) + 1
+            await session.execute(
+                insert(ums_admin_table).values(
+                    id=admin_id,
+                    username="admin",
+                    password="x",
+                    nick_name="客服小王",
+                    status=1,
+                    create_time=now,
+                )
+            )
         await session.execute(
             insert(oms_order_table).values(
                 id=1,
@@ -124,13 +138,20 @@ async def seeded(app):
                 )
             )
         ).scalar_one()
+        current_relation_id = (
+            await session.execute(
+                select(func.max(ums_admin_role_relation_table.c.id))
+            )
+        ).scalar()
         await session.execute(
             insert(ums_admin_role_relation_table).values(
-                id=1, admin_id=1, role_id=role_id
+                id=int(current_relation_id or 0) + 1,
+                admin_id=admin_id,
+                role_id=role_id,
             )
         )
         await session.commit()
-    return {"order_sn": ORDER_SN, "member_id": 1, "admin_id": 1}
+    return {"order_sn": ORDER_SN, "member_id": 1, "admin_id": admin_id}
 
 
 @pytest_asyncio.fixture

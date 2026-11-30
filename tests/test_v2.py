@@ -30,7 +30,7 @@ async def test_cs_agent_role_gate(app, client, session, settings, admin_headers)
 
     await session.execute(
         insert(ums_admin_table).values(
-            id=2,
+            id=999,
             username="norole",
             password="x",
             nick_name="无角色",
@@ -150,6 +150,18 @@ async def test_compensation_workflow_trace_and_review(
     content = f"订单 {ORDER_SN} 的商品收到时破损严重，要求补偿"
     conv = await _create_conversation(client, member_headers, content)
 
+    # 商品问题必须先提供图片证据：补一张图后 AI 才会继续补偿决策
+    image_response = await client.post(
+        f"/api/chat/conversations/{conv['id']}/messages",
+        headers=member_headers,
+        json={
+            "content": "破损处实拍图",
+            "content_type": "image",
+            "extra": {"url": "http://test/uploads/evidence.jpg"},
+        },
+    )
+    assert image_response.status_code == 200, image_response.text
+
     messages = await client.get(
         f"/api/chat/conversations/{conv['id']}", headers=member_headers
     )
@@ -173,7 +185,7 @@ async def test_compensation_workflow_trace_and_review(
     runs = await client.get("/api/agent/ai-runs", headers=admin_headers)
     assert runs.status_code == 200, runs.text
     run = runs.json()["items"][0]
-    assert run["trace"]["user_feedback"] == content
+    assert run["trace"]["user_feedback"] == "破损处实拍图"
     assert run["trace"]["normalized"]["issue_type"] == "damage"
     assert run["trace"]["decision"]["issue_confirmed"] is True
     assert run["trace"]["compensation"]["id"] == draft["id"]
