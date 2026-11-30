@@ -88,6 +88,11 @@ class Message(Base):
         DateTime, default=now, index=True, nullable=False
     )
 
+    __table_args__ = (
+        # 会话消息分页：WHERE conversation_id=? AND id<? ORDER BY id DESC
+        Index("idx_cs_message_conversation_id_id", "conversation_id", "id"),
+    )
+
 
 class AiRun(Base):
     __tablename__ = "cs_ai_run"
@@ -112,6 +117,11 @@ class AiRun(Base):
     success: Mapped[bool] = mapped_column(Boolean, default=True)
     error: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+
+    __table_args__ = (
+        # AI 轨迹按会话分页：WHERE conversation_id=? ORDER BY created_at DESC, id DESC
+        Index("idx_cs_ai_run_conversation_created", "conversation_id", "created_at"),
+    )
 
 
 class Knowledge(Base):
@@ -195,6 +205,15 @@ class CompensationRequest(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    __table_args__ = (
+        # 审核队列分页：WHERE status=? ORDER BY created_at DESC, id DESC
+        Index(
+            "idx_cs_compensation_request_status_created",
+            "status",
+            "created_at",
+        ),
+    )
 
 
 # --------------------------------------------------------------------------

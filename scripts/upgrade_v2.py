@@ -37,6 +37,16 @@ AI_RUN_COLUMNS: dict[str, str] = {
     "guardrail_flags": "JSON NULL",
 }
 
+# 高频列表查询的复合索引：(过滤列, 排序列)
+COMPOSITE_INDEXES: dict[str, tuple[str, str]] = {
+    "idx_cs_message_conversation_id_id": ("cs_message", "conversation_id, id"),
+    "idx_cs_ai_run_conversation_created": ("cs_ai_run", "conversation_id, created_at"),
+    "idx_cs_compensation_request_status_created": (
+        "cs_compensation_request",
+        "status, created_at",
+    ),
+}
+
 
 async def _column_exists(conn, table: str, column: str) -> bool:
     result = await conn.execute(
@@ -81,6 +91,15 @@ async def main() -> None:
                     text("CREATE INDEX ix_cs_ai_run_trace_id ON cs_ai_run (trace_id)")
                 )
                 print("[alter] ix_cs_ai_run_trace_id added")
+
+        # 2.1) 列表查询复合索引
+        async with engine.begin() as conn:
+            for index, (table, columns) in COMPOSITE_INDEXES.items():
+                if not await _index_exists(conn, table, index):
+                    await conn.execute(
+                        text(f"CREATE INDEX {index} ON {table} ({columns})")
+                    )
+                    print(f"[alter] {index} added")
 
         # 3) 客服角色、资源与演示账号
         demo_password = os.getenv("CS_DEMO_ADMIN_PASSWORD", "CsAgent@123")

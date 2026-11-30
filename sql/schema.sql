@@ -25,6 +25,7 @@ CREATE TABLE cs_ai_run (
 	PRIMARY KEY (id)
 );
 CREATE INDEX ix_cs_ai_run_conversation_id ON cs_ai_run (conversation_id);
+CREATE INDEX idx_cs_ai_run_conversation_created ON cs_ai_run (conversation_id, created_at);
 CREATE INDEX ix_cs_ai_run_created_at ON cs_ai_run (created_at);
 CREATE INDEX ix_cs_ai_run_member_id ON cs_ai_run (member_id);
 CREATE INDEX ix_cs_ai_run_trace_id ON cs_ai_run (trace_id);
@@ -59,6 +60,7 @@ CREATE INDEX ix_cs_compensation_request_trace_id ON cs_compensation_request (tra
 CREATE INDEX ix_cs_compensation_request_conversation_id ON cs_compensation_request (conversation_id);
 CREATE INDEX ix_cs_compensation_request_created_at ON cs_compensation_request (created_at);
 CREATE INDEX ix_cs_compensation_request_status ON cs_compensation_request (status);
+CREATE INDEX idx_cs_compensation_request_status_created ON cs_compensation_request (status, created_at);
 CREATE INDEX ix_cs_compensation_request_order_sn ON cs_compensation_request (order_sn);
 CREATE INDEX ix_cs_compensation_request_member_id ON cs_compensation_request (member_id);
 
@@ -134,5 +136,6 @@ CREATE TABLE cs_message (
 	FOREIGN KEY(conversation_id) REFERENCES cs_conversation (id) ON DELETE CASCADE
 );
 CREATE INDEX ix_cs_message_conversation_id ON cs_message (conversation_id);
+CREATE INDEX idx_cs_message_conversation_id_id ON cs_message (conversation_id, id);
 CREATE INDEX ix_cs_message_created_at ON cs_message (created_at);
 CREATE INDEX ix_cs_message_sender_type ON cs_message (sender_type);

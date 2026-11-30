@@ -20,7 +20,7 @@ from app.services import compensation_service
 
 router = APIRouter(tags=["mcp"])
 
-PROTOCOL_VERSION = "2024-11-05"
+PROTOCOL_VERSION = "2026-11-30"
 
 TOOLS: list[dict[str, Any]] = [
     {

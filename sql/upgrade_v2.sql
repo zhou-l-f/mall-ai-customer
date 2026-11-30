@@ -63,3 +63,8 @@ CREATE INDEX ix_cs_ai_run_trace_id ON cs_ai_run (trace_id);
 
 -- RBAC 数据由 scripts/upgrade_v2.py / app.services.rbac_service 幂等写入：
 -- 角色：客服管理员；资源：/api/agent/**、/api/agent/knowledge/**、/api/agent/compensation/**、/api/agent/ai-runs/**
+
+-- 列表查询复合索引（scripts/upgrade_v2.py 会检查后再创建，可重复执行）
+CREATE INDEX idx_cs_message_conversation_id_id ON cs_message (conversation_id, id);
+CREATE INDEX idx_cs_ai_run_conversation_created ON cs_ai_run (conversation_id, created_at);
+CREATE INDEX idx_cs_compensation_request_status_created ON cs_compensation_request (status, created_at);
